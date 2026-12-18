@@ -187,8 +187,14 @@
     try{ localStorage.setItem(LS_CONFIG, JSON.stringify(cfg)); }catch(e){}
   }
   function configHash(cfg){
-    // simple stable hash of checkpoint ids+coords, for progress storage key
-    var s = (cfg.checkpoints||[]).map(function(c){return c.id+':'+c.lat+','+c.lng;}).join('|');
+    // simple stable hash of checkpoint ids+coords, for progress storage key.
+    // Sorted by id first so re-ordering the checkpoints array (e.g. the
+    // CP-number sort applied on load) never changes this hash and "loses"
+    // a rider's in-progress check-ins.
+    var cps = (cfg.checkpoints||[]).slice().sort(function(a,b){
+      return String(a.id).localeCompare(String(b.id));
+    });
+    var s = cps.map(function(c){return c.id+':'+c.lat+','+c.lng;}).join('|');
     var h = 0;
     for(var i=0;i<s.length;i++){ h = ((h<<5)-h) + s.charCodeAt(i); h |= 0; }
     return 'k' + Math.abs(h);
@@ -311,6 +317,7 @@
   function init(){
     var fromHash = readConfigFromHash();
     if(fromHash){
+      fromHash.checkpoints = sortCheckpointsByName(fromHash.checkpoints);
       state.config = fromHash;
       saveConfigToStorage(fromHash);
       loadProgress();
@@ -318,6 +325,7 @@
     } else {
       var fromStorage = readConfigFromStorage();
       if(fromStorage && fromStorage.checkpoints && fromStorage.checkpoints.length){
+        fromStorage.checkpoints = sortCheckpointsByName(fromStorage.checkpoints);
         state.config = fromStorage;
         loadProgress();
         state.view = 'ride';
