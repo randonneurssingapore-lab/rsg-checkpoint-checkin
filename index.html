@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RSG Checkpoint Check-in</title>
+<meta name="description" content="Offline checkpoint check-in for Randonneurs Singapore rides.">
+<meta name="theme-color" content="#0b1016">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RSG Check-in">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  :root{
+    --bg:#0b1016; --bg2:#121923; --card:#161f2b; --card2:#1c2635;
+    --text:#eef2f6; --muted:#8ea0b5; --accent:#ff5a3c; --accent2:#2fd480;
+    --border:#243041; --warn:#ffb020;
+  }
+  @media (prefers-color-scheme: light){
+    :root{
+      --bg:#f4f6f9; --bg2:#ffffff; --card:#ffffff; --card2:#eef1f5;
+      --text:#121722; --muted:#5b6b7e; --accent:#e4502f; --accent2:#1fae6c;
+      --border:#dde3ea; --warn:#b4790a;
+    }
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;min-height:100%;}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
+  .wrap{max-width:520px;margin:0 auto;padding:20px 16px 48px;}
+  h1{font-size:20px;margin:4px 0 2px;}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 18px;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;margin-bottom:14px;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;border-radius:12px;padding:14px 18px;font-size:15px;font-weight:600;cursor:pointer;width:100%;transition:transform .08s ease, opacity .15s ease;}
+  .btn:active{transform:scale(.98);}
+  .btn-primary{background:var(--accent);color:#fff;}
+  .btn-secondary{background:var(--card2);color:var(--text);border:1px solid var(--border);}
+  .btn-ghost{background:transparent;color:var(--muted);border:1px dashed var(--border);}
+  .btn-sm{padding:9px 12px;font-size:13px;width:auto;}
+  .row{display:flex;gap:10px;}
+  .row > *{flex:1;}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;}
+  input[type=text], input[type=number]{
+    width:100%;background:var(--bg2);border:1px solid var(--border);color:var(--text);
+    border-radius:10px;padding:11px 12px;font-size:15px;margin-bottom:10px;
+  }
+  input:focus{outline:2px solid var(--accent);outline-offset:1px;}
+  .cp-row{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px;position:relative;}
+  .cp-row .del{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px 8px;}
+  .hint{font-size:12px;color:var(--muted);line-height:1.5;margin-top:4px;}
+  .link-box{display:flex;gap:8px;align-items:center;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:10px;}
+  .link-box input{margin:0;font-size:12px;flex:1;background:transparent;border:none;color:var(--muted);}
+  .toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:var(--accent2);color:#fff;padding:14px 16px;border-radius:14px;font-weight:700;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:50;opacity:0;pointer-events:none;transition:opacity .25s ease, transform .25s ease;transform:translateY(10px);}
+  .toast.show{opacity:1;transform:translateY(0);}
+  .status-pill{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;}
+  .pill-pending{background:var(--bg2);color:var(--muted);border:1px solid var(--border);}
+  .pill-done{background:var(--accent2);color:#06331f;}
+  .cp-item{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card2);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:10px;cursor:pointer;transition:background .15s ease;}
+  .cp-item.done{border-color:var(--accent2);}
+  .cp-item .name{font-weight:700;font-size:15px;}
+  .cp-item .meta{font-size:12px;color:var(--muted);margin-top:3px;}
+  .track-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:var(--card2);border:1px solid var(--border);margin-bottom:14px;}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;}
+  .dot.live{background:var(--accent2);box-shadow:0 0 0 0 rgba(47,212,128,.6);animation:pulse 1.6s infinite;}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(47,212,128,.55)}70%{box-shadow:0 0 0 9px rgba(47,212,128,0)}100%{box-shadow:0 0 0 0 rgba(47,212,128,0)}}
+  .top-nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+  .icon-btn{background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:6px;}
+  footer{text-align:center;color:var(--muted);font-size:11px;margin-top:26px;}
+  .empty{text-align:center;padding:30px 10px;color:var(--muted);}
+
+  /* ---------- Christmas tree / sticker game ---------- */
+  .tree-card{background:radial-gradient(120% 140% at 50% 0%, #10261c 0%, var(--card) 60%);border:1px solid var(--border);border-radius:18px;padding:14px 10px 6px;margin-bottom:14px;position:relative;overflow:hidden;}
+  @media (prefers-color-scheme: light){ .tree-card{background:radial-gradient(120% 140% at 50% 0%, #e4f6ec 0%, var(--card) 60%);} }
+  .tree-head{display:flex;align-items:center;justify-content:space-between;padding:0 6px 8px;}
+  .tree-head .ttl{font-weight:800;font-size:14px;}
+  .tree-head .cnt{font-size:12px;color:var(--muted);font-weight:700;}
+  .tree-svg-wrap{width:100%;max-width:300px;margin:0 auto;display:block;}
+  .light{animation:twinkle 1.8s ease-in-out infinite;}
+  @keyframes twinkle{0%,100%{opacity:.35}50%{opacity:1}}
+  .star-glow{filter:drop-shadow(0 0 0 rgba(255,210,90,0));transition:filter .4s ease;}
+  .star-glow.complete{filter:drop-shadow(0 0 7px rgba(255,210,90,.85));animation:starpulse 1.6s ease-in-out infinite;}
+  @keyframes starpulse{0%,100%{filter:drop-shadow(0 0 6px rgba(255,210,90,.7))}50%{filter:drop-shadow(0 0 13px rgba(255,210,90,1))}}
+  .orn{cursor:pointer;}
+  .orn.empty{opacity:.28;}
+  .orn.earned{animation:ornSettle .35s ease both;}
+  .orn.orn-new{animation:ornPop .7s cubic-bezier(.34,1.56,.64,1) both;}
+  @keyframes ornPop{0%{transform:scale(0) rotate(-25deg);opacity:0}60%{transform:scale(1.25) rotate(8deg);opacity:1}100%{transform:scale(1) rotate(0)}}
+  @keyframes ornSettle{0%{opacity:0;transform:translateY(-4px)}100%{opacity:1;transform:translateY(0)}}
+  .tree-caption{text-align:center;font-size:12px;color:var(--muted);padding:2px 10px 10px;}
+  .confetti-layer{position:fixed;inset:0;pointer-events:none;z-index:60;overflow:hidden;}
+  .confetti-piece{position:absolute;top:-10px;width:8px;height:12px;opacity:.9;animation:confettiFall 2.6s linear forwards;border-radius:2px;}
+  @keyframes confettiFall{to{transform:translateY(112vh) rotate(540deg);opacity:.2;}}
+  .complete-banner{background:linear-gradient(135deg,#1c3a2c,#163226);border:1px solid var(--accent2);border-radius:14px;padding:14px;text-align:center;margin-bottom:14px;font-weight:700;}
+  @media (prefers-color-scheme: light){ .complete-banner{background:linear-gradient(135deg,#e4f6ec,#d5f2e2);} }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------- storage keys ----------
+  var LS_CONFIG = "rsg_cp_config_v1";
+  var LS_PROGRESS_PREFIX = "rsg_cp_progress_v1_";
+  var LS_PROXY_URL = "rsg_rwgps_proxy_url_v1";
+
+  // ---------- helpers ----------
+  function b64encode(str){
+    return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  function b64decode(str){
+    str = str.replace(/-/g,'+').replace(/_/g,'/');
+    while(str.length % 4) str += '=';
+    return decodeURIComponent(escape(atob(str)));
+  }
+  function haversine(lat1, lon1, lat2, lon2){
+    var R = 6371000;
+    var toRad = function(d){ return d * Math.PI / 180; };
+    var dLat = toRad(lat2-lat1), dLon = toRad(lon2-lon1);
+    var a = Math.sin(dLat/2)*Math.sin(dLat/2) +
+            Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)*Math.sin(dLon/2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+  function fmtDist(m){
+    if(m == null) return "—";
+    if(m < 1000) return Math.round(m) + " m";
+    return (m/1000).toFixed(1) + " km";
+  }
+  function fmtTime(ts){
+    var d = new Date(ts);
+    var h = d.getHours(), m = d.getMinutes();
+    var ampm = h >= 12 ? "pm" : "am";
+    h = h % 12; if(h === 0) h = 12;
+    return h + ":" + (m<10?"0":"")+m + ampm;
+  }
+  function uid(){ return Math.random().toString(36).slice(2,9); }
+  function toast(msg){
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._h);
+    toast._h = setTimeout(function(){ t.classList.remove('show'); }, 2600);
+  }
+  function vibrate(pattern){
+    try{ if(navigator.vibrate) navigator.vibrate(pattern); }catch(e){}
+  }
+  function beep(){
+    try{
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx();
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + 0.4);
+    }catch(e){}
+  }
+
+  // ---------- config load ----------
+  function readConfigFromHash(){
+    var h = location.hash || "";
+    var m = h.match(/#c=(.+)/);
+    if(!m) return null;
+    try{
+      var json = b64decode(decodeURIComponent(m[1]));
+      var data = JSON.parse(json);
+      if(data && Array.isArray(data.checkpoints)) return data;
+    }catch(e){}
+    return null;
+  }
+  function readConfigFromStorage(){
+    try{
+      var raw = localStorage.getItem(LS_CONFIG);
+      if(!raw) return null;
+      return JSON.parse(raw);
+    }catch(e){ return null; }
+  }
+  function saveConfigToStorage(cfg){
+    try{ localStorage.setItem(LS_CONFIG, JSON.stringify(cfg)); }catch(e){}
+  }
+  function configHash(cfg){
+    // simple stable hash of checkpoint ids+coords, for progress storage key
+    var s = (cfg.checkpoints||[]).map(function(c){return c.id+':'+c.lat+','+c.lng;}).join('|');
+    var h = 0;
+    for(var i=0;i<s.length;i++){ h = ((h<<5)-h) + s.charCodeAt(i); h |= 0; }
+    return 'k' + Math.abs(h);
+  }
+
+  var state = {
+    view: 'loading',
+    config: null,
+    progress: {},     // checkpointId -> {ts, method}
+    tracking: false,
+    watchId: null,
+    lastPos: null,
+    lastErr: null,
+    deferredInstallPrompt: null,
+    isStandalone: (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true,
+    isIOS: /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream,
+    installDismissed: false,
+    swUpdateAvailable: false,
+    swReg: null,
+    justEarnedId: null,
+    showConfetti: false,
+    wasComplete: false
+  };
+
+  // ---------- PWA install + offline update wiring ----------
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    render();
+  });
+  window.addEventListener('appinstalled', function(){
+    state.deferredInstallPrompt = null;
+    state.isStandalone = true;
+    toast('Installed. Find it on your Home Screen from now on.');
+    render();
+  });
+  function promptInstall(){
+    if(!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    state.deferredInstallPrompt.userChoice.then(function(){
+      state.deferredInstallPrompt = null;
+      render();
+    });
+  }
+  function dismissInstallBanner(){
+    state.installDismissed = true;
+    render();
+  }
+  function applyUpdate(){
+    if(state.swReg && state.swReg.waiting){
+      state.swReg.waiting.postMessage('skipWaiting');
+    }
+    location.reload();
+  }
+  function registerServiceWorker(){
+    if(!('serviceWorker' in navigator)) return;
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('./sw.js').then(function(reg){
+        state.swReg = reg;
+        reg.addEventListener('updatefound', function(){
+          var nw = reg.installing;
+          if(!nw) return;
+          nw.addEventListener('statechange', function(){
+            if(nw.state === 'installed' && navigator.serviceWorker.controller){
+              state.swUpdateAvailable = true;
+              render();
+            }
+          });
+        });
+      }).catch(function(){ /* fine offline on very first load before any cache exists */ });
+    });
+  }
+  function renderStatusBanners(){
+    var html = '';
+    if(state.swUpdateAvailable){
+      html += '<div class="card" style="border-color:var(--accent2);display:flex;align-items:center;justify-content:space-between;gap:10px;">'+
+        '<span style="font-size:13px;">An updated version is ready.</span>'+
+        '<button class="btn btn-sm btn-primary" id="btn-apply-update">Reload</button>'+
+      '</div>';
+    }
+    if(!state.isStandalone && !state.installDismissed){
+      if(state.deferredInstallPrompt){
+        html += '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">'+
+          '<span style="font-size:13px;">Install this as an app so it works with no signal.</span>'+
+          '<span style="display:flex;gap:6px;">'+
+            '<button class="btn btn-sm btn-primary" id="btn-install">Install</button>'+
+            '<button class="icon-btn" id="btn-dismiss-install">✕</button>'+
+          '</span>'+
+        '</div>';
+      } else if(state.isIOS){
+        html += '<div class="card" style="position:relative;">'+
+          '<button class="icon-btn" id="btn-dismiss-install" style="position:absolute;top:8px;right:8px;">✕</button>'+
+          '<div style="font-size:13px;line-height:1.5;">Install for offline use: tap <b>Share</b> ⬆️ in Safari, then <b>Add to Home Screen</b>. Open it from there on ride day.</div>'+
+        '</div>';
+      }
+    }
+    return html;
+  }
+  function wireStatusBanners(){
+    var ib = document.getElementById('btn-install'); if(ib) ib.onclick = promptInstall;
+    var db = document.getElementById('btn-dismiss-install'); if(db) db.onclick = dismissInstallBanner;
+    var ub = document.getElementById('btn-apply-update'); if(ub) ub.onclick = applyUpdate;
+  }
+
+  function loadProgress(){
+    if(!state.config) return;
+    try{
+      var raw = localStorage.getItem(LS_PROGRESS_PREFIX + configHash(state.config));
+      state.progress = raw ? JSON.parse(raw) : {};
+    }catch(e){ state.progress = {}; }
+  }
+  function saveProgress(){
+    if(!state.config) return;
+    try{
+      localStorage.setItem(LS_PROGRESS_PREFIX + configHash(state.config), JSON.stringify(state.progress));
+    }catch(e){}
+  }
+
+  // ---------- init ----------
+  function init(){
+    var fromHash = readConfigFromHash();
+    if(fromHash){
+      state.config = fromHash;
+      saveConfigToStorage(fromHash);
+      loadProgress();
+      state.view = 'ride';
+    } else {
+      var fromStorage = readConfigFromStorage();
+      if(fromStorage && fromStorage.checkpoints && fromStorage.checkpoints.length){
+        state.config = fromStorage;
+        loadProgress();
+        state.view = 'ride';
+      } else {
+        state.view = 'setup';
+      }
+    }
+    render();
+  }
+
+  // ---------- geolocation ----------
+  function startTracking(){
+    if(!navigator.geolocation){
+      toast("This browser doesn't support location.");
+      return;
+    }
+    state.tracking = true;
+    render();
+    state.watchId = navigator.geolocation.watchPosition(onPosition, onPosError, {
+      enableHighAccuracy: true,
+      maximumAge: 4000,
+      timeout: 20000
+    });
+  }
+  function stopTracking(){
+    if(state.watchId != null && navigator.geolocation){
+      navigator.geolocation.clearWatch(state.watchId);
+    }
+    state.watchId = null;
+    state.tracking = false;
+    render();
+  }
+  function onPosition(pos){
+    state.lastPos = pos.coords;
+    state.lastErr = null;
+    var cps = state.config.checkpoints;
+    for(var i=0;i<cps.length;i++){
+      var cp = cps[i];
+      if(state.progress[cp.id]) continue;
+      var d = haversine(pos.coords.latitude, pos.coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
+      if(d <= (parseFloat(cp.radius) || 80)){
+        markCheckedIn(cp, 'auto');
+      }
+    }
+    render(true);
+  }
+  function onPosError(err){
+    state.lastErr = err && err.message ? err.message : 'Location error';
+    render(true);
+  }
+  function markCheckedIn(cp, method){
+    state.progress[cp.id] = { ts: Date.now(), method: method };
+    saveProgress();
+    vibrate(method === 'auto' ? [60,60,60,60,160] : [40]);
+    beep();
+    state.justEarnedId = cp.id;
+    setTimeout(function(){ state.justEarnedId = null; }, 900);
+
+    var cps = state.config.checkpoints;
+    var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
+    if(doneCount >= cps.length && !state.wasComplete){
+      state.wasComplete = true;
+      state.showConfetti = true;
+      toast("🎄 Tree complete! Every ornament's hung.");
+      launchConfetti();
+      setTimeout(function(){ state.showConfetti = false; render(); }, 2600);
+    } else {
+      toast((method==='auto' ? "📍 Auto check-in: " : "✅ Checked in: ") + cp.name);
+    }
+  }
+
+  // ---------- Christmas tree / sticker game ----------
+  var ORNAMENT_COLORS = ["#ff5a3c","#ffce45","#43b8ff","#ff78b8","#8d6bff","#2fd480","#ff9344","#45e0e0"];
+  var CONFETTI_COLORS = ["#ff5a3c","#ffce45","#43b8ff","#ff78b8","#8d6bff","#2fd480","#ffffff"];
+  var TREE_SLOTS = [
+    {x:150,y:92},
+    {x:118,y:142},{x:182,y:142},
+    {x:88,y:192},{x:150,y:184},{x:212,y:192},
+    {x:66,y:242},{x:150,y:234},{x:234,y:242},
+    {x:56,y:286},{x:150,y:280},{x:244,y:286}
+  ];
+  function ornamentShape(kind, color){
+    // Small shapes centred at (0,0), ~ -16..16 local units.
+    switch(kind){
+      case 1: // star
+        return '<path d="M0,-16 L4.7,-5 L16,-5 L6.8,2 L10.4,14 L0,7 L-10.4,14 L-6.8,2 L-16,-5 L-4.7,-5 Z" fill="'+color+'" stroke="rgba(0,0,0,.25)" stroke-width="1"/>';
+      case 2: // bell
+        return '<path d="M0,-14 C7,-14 10,-7 10,0 C10,6 13,8 13,10 L-13,10 C-13,8 -10,6 -10,0 C-10,-7 -7,-14 0,-14 Z" fill="'+color+'" stroke="rgba(0,0,0,.25)" stroke-width="1"/>'+
+               '<circle cx="0" cy="14" r="2.6" fill="rgba(0,0,0,.35)"/>'+
+               '<rect x="-3" y="-18" width="6" height="4" rx="1.5" fill="#d8c27a"/>';
+      case 3: // gift box
+        return '<rect x="-13" y="-10" width="26" height="22" rx="2" fill="'+color+'" stroke="rgba(0,0,0,.25)" stroke-width="1"/>'+
+               '<rect x="-2.3" y="-10" width="4.6" height="22" fill="rgba(255,255,255,.75)"/>'+
+               '<rect x="-13" y="-1.3" width="26" height="2.6" fill="rgba(255,255,255,.75)"/>';
+      case 4: // snowflake
+        return '<g stroke="'+color+'" stroke-width="2.6" stroke-linecap="round">'+
+               '<line x1="0" y1="-14" x2="0" y2="14"/><line x1="-12" y1="-7" x2="12" y2="7"/><line x1="-12" y1="7" x2="12" y2="-7"/>'+
+               '</g>';
+      case 5: // candy cane
+        return '<path d="M-4,14 L-4,-4 A8,8 0 1 1 10,-6" fill="none" stroke="'+color+'" stroke-width="6" stroke-linecap="round"/>'+
+               '<path d="M-4,14 L-4,-4 A8,8 0 1 1 10,-6" fill="none" stroke="#ffffff" stroke-width="6" stroke-dasharray="3 4" stroke-linecap="round"/>';
+      default: // bauble
+        return '<circle cx="0" cy="0" r="13" fill="'+color+'" stroke="rgba(0,0,0,.25)" stroke-width="1"/>'+
+               '<ellipse cx="-4.5" cy="-5" rx="3.6" ry="2.3" fill="rgba(255,255,255,.55)"/>'+
+               '<rect x="-2.6" y="-17" width="5.2" height="4.5" rx="1.4" fill="#d8c27a"/>';
+    }
+  }
+  function renderTree(){
+    var cfg = state.config, cps = cfg.checkpoints;
+    var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
+    var allDone = doneCount === cps.length;
+
+    var ornamentsHtml = cps.map(function(cp, i){
+      var slot = TREE_SLOTS[i % TREE_SLOTS.length];
+      var wrapIdx = Math.floor(i / TREE_SLOTS.length);
+      var x = slot.x + (wrapIdx ? ((i % 3) - 1) * 10 : 0);
+      var y = slot.y + wrapIdx * 16;
+      var earned = !!state.progress[cp.id];
+      var color = ORNAMENT_COLORS[i % ORNAMENT_COLORS.length];
+      var shapeKind = i % 6;
+      var cls = 'orn ' + (earned ? 'earned' : 'empty') + (state.justEarnedId === cp.id ? ' orn-new' : '');
+      var inner = earned
+        ? ornamentShape(shapeKind, color)
+        : '<circle cx="0" cy="0" r="12" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="3 3"/>';
+      return '<g class="'+cls+'" data-cp="'+cp.id+'" transform="translate('+x+','+y+')">'+
+               '<title>'+escapeHtml(cp.name)+(earned ? ' — hung' : ' — not yet')+'</title>'+
+               inner+
+             '</g>';
+    }).join('');
+
+    var lights = [
+      {x:110,y:115},{x:190,y:115},{x:85,y:165},{x:215,y:165},
+      {x:150,y:155},{x:65,y:215},{x:235,y:215},{x:150,y:205},
+      {x:55,y:262},{x:245,y:262},{x:150,y:255}
+    ].map(function(p,i){
+      return '<circle class="light" style="animation-delay:'+((i%5)*0.25)+'s" cx="'+p.x+'" cy="'+p.y+'" r="3.2" fill="#ffd866"/>';
+    }).join('');
+
+    var svg =
+      '<svg class="tree-svg-wrap" viewBox="0 0 300 350" xmlns="http://www.w3.org/2000/svg">'+
+        '<polygon points="150,55 90,175 210,175" fill="#1d6b43" stroke="#124b2d" stroke-width="2"/>'+
+        '<polygon points="150,105 60,235 240,235" fill="#237a4b" stroke="#124b2d" stroke-width="2"/>'+
+        '<polygon points="150,160 40,300 260,300" fill="#2a8954" stroke="#124b2d" stroke-width="2"/>'+
+        '<rect x="134" y="300" width="32" height="30" rx="3" fill="#6b4328"/>'+
+        lights+
+        '<g class="star-glow'+(allDone?' complete':'')+'" transform="translate(150,38)">'+
+          '<path d="M0,-20 L5.9,-6 L20,-6 L8.5,2.5 L13,18 L0,8.8 L-13,18 L-8.5,2.5 L-20,-6 L-5.9,-6 Z" fill="'+(allDone?'#ffd866':'#8aa0a0')+'" stroke="#8a6b1f" stroke-width="1"/>'+
+        '</g>'+
+        ornamentsHtml+
+      '</svg>';
+
+    return (
+      '<div class="tree-card">'+
+        '<div class="tree-head"><span class="ttl">🎄 Your Checkpoint Tree</span><span class="cnt">'+doneCount+' / '+cps.length+' ornaments</span></div>'+
+        svg+
+        '<div class="tree-caption">'+(allDone ? 'Every ornament\'s hung — tree\'s complete!' : 'Pass a checkpoint to hang its ornament.')+'</div>'+
+      '</div>'
+    );
+  }
+  function launchConfetti(){
+    var layer = document.createElement('div');
+    layer.className = 'confetti-layer';
+    var n = 46;
+    for(var i=0;i<n;i++){
+      var piece = document.createElement('div');
+      piece.className = 'confetti-piece';
+      piece.style.left = (Math.random()*100) + 'vw';
+      piece.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+      piece.style.animationDelay = (Math.random()*0.5) + 's';
+      piece.style.animationDuration = (2 + Math.random()*1.2) + 's';
+      layer.appendChild(piece);
+    }
+    document.body.appendChild(layer);
+    setTimeout(function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 3400);
+  }
+  function resetProgress(){
+    if(!confirm) {} // sandboxed confirm unavailable in some contexts; fallback below
+    var ok = true;
+    try{ ok = window.confirm("Clear all check-ins for this ride?"); }catch(e){ ok = true; }
+    if(!ok) return;
+    state.progress = {};
+    state.wasComplete = false;
+    saveProgress();
+    render();
+  }
+
+  // ---------- share ----------
+  function buildSummaryText(){
+    var cps = state.config.checkpoints;
+    var title = state.config.title || "RSG Checkpoint Check-in";
+    var lines = [title, ""];
+    cps.forEach(function(cp){
+      var p = state.progress[cp.id];
+      if(p){
+        lines.push("✅ " + cp.name + " — " + fmtTime(p.ts) + (p.method==='manual' ? " (manual)" : ""));
+      } else {
+        lines.push("⏳ " + cp.name + " — not yet");
+      }
+    });
+    return lines.join("\n");
+  }
+  function shareResults(){
+    var text = buildSummaryText();
+    if(navigator.share){
+      navigator.share({ title: state.config.title || "Checkpoint check-in", text: text }).catch(function(){});
+    } else {
+      copyText(text, "Summary copied — paste it into WhatsApp/Telegram.");
+    }
+  }
+  function copyText(text, okMsg){
+    function fallback(){
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      try{ document.execCommand('copy'); toast(okMsg || "Copied."); }catch(e){ toast("Couldn't copy — select & copy manually."); }
+      document.body.removeChild(ta);
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ toast(okMsg || "Copied."); }).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  // ---------- setup screen ----------
+  var draftCheckpoints = null;
+  function getDraft(){
+    if(draftCheckpoints) return draftCheckpoints;
+    var cfg = state.config || readConfigFromStorage();
+    if(cfg && cfg.checkpoints && cfg.checkpoints.length){
+      draftCheckpoints = cfg.checkpoints.map(function(c){ return Object.assign({}, c); });
+    } else {
+      draftCheckpoints = [ { id: uid(), name:"", lat:"", lng:"", radius:"80" } ];
+    }
+    return draftCheckpoints;
+  }
+  function addDraftRow(){
+    getDraft().push({ id: uid(), name:"", lat:"", lng:"", radius:"80" });
+    render();
+  }
+  function removeDraftRow(id){
+    draftCheckpoints = getDraft().filter(function(c){ return c.id !== id; });
+    render();
+  }
+  function readDraftFromDOM(){
+    var rows = document.querySelectorAll('.cp-row');
+    var list = [];
+    rows.forEach(function(row){
+      var id = row.getAttribute('data-id');
+      var name = row.querySelector('.f-name').value.trim();
+      var lat = row.querySelector('.f-lat').value.trim();
+      var lng = row.querySelector('.f-lng').value.trim();
+      var radius = row.querySelector('.f-radius').value.trim() || "80";
+      list.push({ id: id, name: name, lat: lat, lng: lng, radius: radius });
+    });
+    return list;
+  }
+  function saveSetup(andGoToRide){
+    var list = readDraftFromDOM().filter(function(c){ return c.name && c.lat && c.lng; });
+    if(!list.length){
+      toast("Add at least one checkpoint with name, lat and lng.");
+      return;
+    }
+    var titleEl = document.getElementById('ride-title');
+    var title = titleEl ? titleEl.value.trim() : "";
+    var cfg = { title: title || "RSG Checkpoint Check-in", checkpoints: list };
+    state.config = cfg;
+    saveConfigToStorage(cfg);
+    loadProgress();
+    draftCheckpoints = null;
+    if(andGoToRide){
+      state.view = 'ride';
+    }
+    render();
+  }
+  // ---------- RideWithGPS import ----------
+  function extractRouteId(input){
+    var s = String(input||"").trim();
+    var m = s.match(/routes\/(\d+)/);
+    if(m) return m[1];
+    if(/^\d+$/.test(s)) return s;
+    return null;
+  }
+  function poiLatLng(poi){
+    var lat = (poi.lat != null) ? poi.lat : (poi.y != null ? poi.y : null);
+    var lng = (poi.lng != null) ? poi.lng : (poi.x != null ? poi.x : null);
+    return { lat: lat, lng: lng };
+  }
+  function parsePOIsFromRWGPSJson(jsonText){
+    var data = JSON.parse(jsonText);
+    var out = [];
+    var add = function(poi){
+      if(!poi) return;
+      var ll = poiLatLng(poi);
+      if(ll.lat == null || ll.lng == null) return;
+      out.push({ name: (poi.name || poi.type_name || "Checkpoint").trim(), lat: ll.lat, lng: ll.lng });
+    };
+    var poiArrays = [];
+    if(data.route && Array.isArray(data.route.points_of_interest)) poiArrays.push(data.route.points_of_interest);
+    if(Array.isArray(data.points_of_interest)) poiArrays.push(data.points_of_interest);
+    poiArrays.forEach(function(arr){ arr.forEach(add); });
+    if(Array.isArray(data.extras)){
+      data.extras.forEach(function(item){
+        if(item && item.type === 'point_of_interest') add(item.point_of_interest || item);
+      });
+    }
+    return out;
+  }
+  function parsePOIsFromGPX(xmlText){
+    var doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if(doc.getElementsByTagName('parsererror').length){
+      throw new Error("That doesn't look like a valid GPX file.");
+    }
+    var wpts = Array.prototype.slice.call(doc.getElementsByTagName('wpt'));
+    return wpts.map(function(w){
+      var lat = parseFloat(w.getAttribute('lat'));
+      var lng = parseFloat(w.getAttribute('lon'));
+      var nameEl = w.getElementsByTagName('name')[0];
+      var name = nameEl && nameEl.textContent ? nameEl.textContent.trim() : "Checkpoint";
+      return { name: name, lat: lat, lng: lng };
+    }).filter(function(p){ return isFinite(p.lat) && isFinite(p.lng); });
+  }
+  function parseImportedText(text){
+    var trimmed = text.trim();
+    if(!trimmed) throw new Error("Nothing to parse.");
+    if(trimmed[0] === '<'){
+      return parsePOIsFromGPX(trimmed);
+    }
+    return parsePOIsFromRWGPSJson(trimmed);
+  }
+  function mergeImportedCheckpoints(list){
+    if(!list || !list.length){
+      toast("No checkpoints/waypoints found in that data.");
+      return;
+    }
+    syncDraftFromDOM();
+    // drop a still-blank starter row before appending imports
+    draftCheckpoints = getDraft().filter(function(c){ return c.name || c.lat || c.lng; });
+    list.forEach(function(p){
+      draftCheckpoints.push({ id: uid(), name: p.name || "Checkpoint", lat: String(p.lat), lng: String(p.lng), radius: "80" });
+    });
+    render();
+    toast("Imported " + list.length + " checkpoint" + (list.length===1?"":"s") + " — review radii below.");
+  }
+  var DEFAULT_PROXY_URL = "https://script.google.com/macros/s/AKfycbwOZtKZTXaZM6RMekfJjAVMhM9dTnRQwNMa3eeQVwYwQ4Snz9qsuVUsEoPtb3IDYx0h/exec";
+  function savedProxyUrl(){
+    try{
+      var v = localStorage.getItem(LS_PROXY_URL);
+      return (v === null) ? DEFAULT_PROXY_URL : v;
+    }catch(e){ return DEFAULT_PROXY_URL; }
+  }
+  function saveProxyUrl(url){
+    try{ localStorage.setItem(LS_PROXY_URL, url); }catch(e){}
+  }
+  function rwgpsFetchAndImport(){
+    var input = document.getElementById('rwgps-url');
+    var val = input ? input.value : "";
+    var id = extractRouteId(val);
+    if(!id){
+      toast("Paste a RideWithGPS route link (ridewithgps.com/routes/12345) or its ID.");
+      return;
+    }
+    var proxyInput = document.getElementById('rwgps-proxy-url');
+    var proxyUrl = proxyInput ? proxyInput.value.trim() : "";
+    if(proxyUrl) saveProxyUrl(proxyUrl);
+
+    var url = proxyUrl
+      ? proxyUrl.replace(/\/+$/,'') + (proxyUrl.indexOf('?') === -1 ? '?' : '&') + 'action=rwgps_proxy&routeId=' + encodeURIComponent(id)
+      : "https://ridewithgps.com/routes/" + id + ".json";
+
+    var btn = document.getElementById('btn-rwgps-fetch');
+    if(btn){ btn.disabled = true; btn.textContent = "Fetching…"; }
+    fetch(url, { mode: 'cors' }).then(function(res){
+      if(!res.ok) throw new Error((proxyUrl ? "Your proxy" : "RideWithGPS") + " returned " + res.status);
+      return res.text();
+    }).then(function(text){
+      var parsed;
+      try{ parsed = JSON.parse(text); }catch(e){ parsed = null; }
+      if(parsed && parsed.error) throw new Error(parsed.error);
+      var list = parsePOIsFromRWGPSJson(text);
+      mergeImportedCheckpoints(list);
+    }).catch(function(err){
+      toast((err && err.message) ? err.message : "Couldn't fetch that automatically — paste the JSON below instead.");
+      var pasteCard = document.getElementById('rwgps-paste-card');
+      if(pasteCard) pasteCard.style.display = 'block';
+    }).finally(function(){
+      if(btn){ btn.disabled = false; btn.textContent = "Fetch checkpoints"; }
+    });
+  }
+  function rwgpsParsePaste(){
+    var ta = document.getElementById('rwgps-paste');
+    var text = ta ? ta.value : "";
+    try{
+      var list = parseImportedText(text);
+      mergeImportedCheckpoints(list);
+    }catch(e){
+      toast(e.message || "Couldn't read that data.");
+    }
+  }
+  function rwgpsHandleGpxFile(file){
+    if(!file) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      try{
+        var list = parsePOIsFromGPX(String(reader.result));
+        mergeImportedCheckpoints(list);
+      }catch(e){
+        toast(e.message || "Couldn't read that GPX file.");
+      }
+    };
+    reader.onerror = function(){ toast("Couldn't read that file."); };
+    reader.readAsText(file);
+  }
+
+  function generateLink(){
+    var list = readDraftFromDOM().filter(function(c){ return c.name && c.lat && c.lng; });
+    if(!list.length){
+      toast("Add at least one checkpoint with name, lat and lng first.");
+      return;
+    }
+    var titleEl = document.getElementById('ride-title');
+    var title = titleEl ? titleEl.value.trim() : "";
+    var cfg = { title: title || "RSG Checkpoint Check-in", checkpoints: list };
+    state.config = cfg;
+    saveConfigToStorage(cfg);
+    var json = JSON.stringify(cfg);
+    var hash = "#c=" + encodeURIComponent(b64encode(json));
+    var base = location.href.split('#')[0];
+    var link = base + hash;
+    var box = document.getElementById('generated-link-box');
+    if(box){
+      box.style.display = 'flex';
+      box.querySelector('input').value = link;
+    }
+  }
+
+  // ---------- render ----------
+  function render(skipReset){
+    var app = document.getElementById('app');
+    var banners = renderStatusBanners();
+    if(state.view === 'setup'){
+      app.innerHTML = banners + renderSetup();
+      wireSetupEvents();
+    } else {
+      app.innerHTML = banners + renderRide();
+      wireRideEvents();
+    }
+    wireStatusBanners();
+  }
+
+  function renderSetup(){
+    var cps = getDraft();
+    var title = (state.config && state.config.title) || "";
+    var rowsHtml = cps.map(function(c){
+      return (
+        '<div class="cp-row" data-id="'+c.id+'">'+
+          '<button class="del" data-del="'+c.id+'" aria-label="Remove">✕</button>'+
+          '<label>Checkpoint name</label>'+
+          '<input type="text" class="f-name" placeholder="e.g. Kopi Khoo" value="'+escapeAttr(c.name)+'">'+
+          '<div class="row">'+
+            '<div><label>Latitude</label><input type="text" class="f-lat" placeholder="1.3123" value="'+escapeAttr(c.lat)+'"></div>'+
+            '<div><label>Longitude</label><input type="text" class="f-lng" placeholder="103.9012" value="'+escapeAttr(c.lng)+'"></div>'+
+          '</div>'+
+          '<label>Check-in radius (metres)</label>'+
+          '<input type="number" class="f-radius" value="'+escapeAttr(c.radius||"80")+'">'+
+        '</div>'
+      );
+    }).join('');
+
+    return (
+      '<div class="top-nav"><div></div>'+
+        (state.config && state.config.checkpoints && state.config.checkpoints.length ? '<button class="icon-btn" id="btn-cancel-setup">Cancel</button>' : '<span></span>')+
+      '</div>'+
+      '<h1>Set up checkpoints</h1>'+
+      '<p class="sub">This one-time setup bakes your checkpoints into a link you send to riders. Each rider opens the link and that\'s it — no account, no app install.</p>'+
+      '<div class="card">'+
+        '<label>Ride name</label>'+
+        '<input type="text" id="ride-title" placeholder="e.g. Saturday Recce" value="'+escapeAttr(title)+'">'+
+      '</div>'+
+      '<div class="card">'+
+        '<label>Import from RideWithGPS</label>'+
+        '<div class="hint" style="margin-top:-4px;margin-bottom:10px;">Mark checkpoints as <b>Waypoints</b> on your route in RideWithGPS first (the route must be Public or Everyone, not Private). Then either paste the route link below, or export a GPX with "Include POIs as Waypoints" ticked and upload it.</div>'+
+        '<div class="row" style="margin-bottom:10px;">'+
+          '<input type="text" id="rwgps-url" placeholder="ridewithgps.com/routes/12345678">'+
+          '<button class="btn btn-secondary btn-sm" id="btn-rwgps-fetch" style="flex:none;">Fetch checkpoints</button>'+
+        '</div>'+
+        '<label>Apps Script proxy URL (optional, recommended)</label>'+
+        '<input type="text" id="rwgps-proxy-url" placeholder="https://script.google.com/macros/s/.../exec" value="'+escapeAttr(savedProxyUrl())+'">'+
+        '<div class="hint" style="margin-top:-4px;margin-bottom:10px;">Browsers often block a direct read of ridewithgps.com from another website (a CORS restriction). Point this at your own "RSG Ride Check-in API" Apps Script deployment with a small added endpoint (ask me for the snippet) and the fetch above will go through it instead — reliably, every time. Leave blank to try fetching RideWithGPS directly.</div>'+
+        '<label style="margin-bottom:6px;">— or upload a GPX file —</label>'+
+        '<input type="file" id="rwgps-gpx-file" accept=".gpx,.xml" style="margin-bottom:4px;">'+
+        '<div id="rwgps-paste-card" style="display:none;margin-top:12px;">'+
+          '<label>Paste the route\'s JSON here</label>'+
+          '<div class="hint" style="margin-top:-4px;">If the automatic fetch was blocked by the browser: open <code>https://ridewithgps.com/routes/&lt;your route id&gt;.json</code> in a new tab, select all (⌘/Ctrl+A), copy, and paste it below.</div>'+
+          '<textarea id="rwgps-paste" rows="4" style="width:100%;background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px;font-size:12px;font-family:monospace;margin:8px 0;"></textarea>'+
+          '<button class="btn btn-secondary btn-sm" id="btn-rwgps-parse-paste">Parse pasted data</button>'+
+        '</div>'+
+      '</div>'+
+      '<div id="cp-list">'+rowsHtml+'</div>'+
+      '<button class="btn btn-ghost" id="btn-add-cp" style="margin-bottom:14px;">+ Add another checkpoint</button>'+
+      '<div class="hint card" style="margin-bottom:14px;">'+
+        '<b>Finding coordinates:</b> open Google Maps, long-press the exact spot, then tap the lat/lng numbers that pop up to copy them. Paste latitude and longitude into the two fields above. A radius of 60–100 m works well for a cafe or junction; use more (150–250 m) for a vague or open-air spot.'+
+      '</div>'+
+      '<button class="btn btn-primary" id="btn-gen-link">Generate shareable link</button>'+
+      '<div class="link-box" id="generated-link-box" style="display:none;">'+
+        '<input type="text" readonly>'+
+        '<button class="btn btn-secondary btn-sm" id="btn-copy-link">Copy</button>'+
+      '</div>'+
+      '<div style="height:10px;"></div>'+
+      '<button class="btn btn-secondary" id="btn-preview">Preview rider view on this phone</button>'+
+      '<footer>Everything runs on-device — no server, no sign-in.</footer>'
+    );
+  }
+
+  function escapeAttr(s){
+    return String(s==null?"":s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  }
+
+  function wireSetupEvents(){
+    var addBtn = document.getElementById('btn-add-cp');
+    if(addBtn) addBtn.onclick = function(){ syncDraftFromDOM(); addDraftRow(); };
+
+    document.querySelectorAll('[data-del]').forEach(function(btn){
+      btn.onclick = function(){
+        syncDraftFromDOM();
+        removeDraftRow(btn.getAttribute('data-del'));
+      };
+    });
+
+    var rwgpsFetchBtn = document.getElementById('btn-rwgps-fetch');
+    if(rwgpsFetchBtn) rwgpsFetchBtn.onclick = function(){ syncDraftFromDOM(); rwgpsFetchAndImport(); };
+
+    var rwgpsProxyInput = document.getElementById('rwgps-proxy-url');
+    if(rwgpsProxyInput) rwgpsProxyInput.onblur = function(){ saveProxyUrl(rwgpsProxyInput.value.trim()); };
+
+    var rwgpsFile = document.getElementById('rwgps-gpx-file');
+    if(rwgpsFile) rwgpsFile.onchange = function(){
+      syncDraftFromDOM();
+      if(rwgpsFile.files && rwgpsFile.files[0]) rwgpsHandleGpxFile(rwgpsFile.files[0]);
+    };
+
+    var rwgpsPasteBtn = document.getElementById('btn-rwgps-parse-paste');
+    if(rwgpsPasteBtn) rwgpsPasteBtn.onclick = function(){ syncDraftFromDOM(); rwgpsParsePaste(); };
+
+    var genBtn = document.getElementById('btn-gen-link');
+    if(genBtn) genBtn.onclick = generateLink;
+
+    var copyBtn = document.getElementById('btn-copy-link');
+    if(copyBtn) copyBtn.onclick = function(){
+      var input = document.getElementById('generated-link-box').querySelector('input');
+      copyText(input.value, "Link copied.");
+    };
+
+    var prevBtn = document.getElementById('btn-preview');
+    if(prevBtn) prevBtn.onclick = function(){ saveSetup(true); };
+
+    var cancelBtn = document.getElementById('btn-cancel-setup');
+    if(cancelBtn) cancelBtn.onclick = function(){
+      draftCheckpoints = null;
+      state.view = 'ride';
+      render();
+    };
+  }
+  function syncDraftFromDOM(){
+    draftCheckpoints = readDraftFromDOM();
+  }
+
+  function renderRide(){
+    var cfg = state.config;
+    var cps = cfg.checkpoints;
+    var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
+
+    var itemsHtml = cps.map(function(cp){
+      var p = state.progress[cp.id];
+      var dist = null;
+      if(state.lastPos && !p){
+        dist = haversine(state.lastPos.latitude, state.lastPos.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
+      }
+      return (
+        '<div class="cp-item'+(p?' done':'')+'" data-cp="'+cp.id+'">'+
+          '<div>'+
+            '<div class="name">'+escapeHtml(cp.name)+'</div>'+
+            '<div class="meta">'+
+              (p ? ('Checked in at '+fmtTime(p.ts)+(p.method==='manual'?' · manual':' · auto')) :
+                   (dist!=null ? (fmtDist(dist)+' away · radius '+Math.round(cp.radius)+' m') : ('radius '+Math.round(cp.radius)+' m')))+
+            '</div>'+
+          '</div>'+
+          '<span class="status-pill '+(p?'pill-done':'pill-pending')+'">'+(p?'✓ DONE':'TAP IF HERE')+'</span>'+
+        '</div>'
+      );
+    }).join('');
+
+    var trackBanner =
+      '<div class="track-banner">'+
+        '<div style="display:flex;align-items:center;gap:9px;">'+
+          '<span class="dot'+(state.tracking?' live':'')+'"></span>'+
+          '<span style="font-size:13px;">'+(state.tracking ? 'Tracking location — keep this tab open' : 'Not tracking')+'</span>'+
+        '</div>'+
+        '<button class="btn btn-sm '+(state.tracking?'btn-secondary':'btn-primary')+'" id="btn-track-toggle">'+(state.tracking?'Stop':'Start Tracking')+'</button>'+
+      '</div>';
+
+    var errHtml = state.lastErr ? ('<div class="hint" style="color:var(--warn);margin-bottom:10px;">⚠ '+escapeHtml(state.lastErr)+' — you can still tap a checkpoint manually when you arrive.</div>') : '';
+    var allDone = doneCount === cps.length;
+    var completeBanner = allDone ? '<div class="complete-banner">🎄 Tree complete — every checkpoint hung its ornament!</div>' : '';
+
+    return (
+      '<div class="top-nav">'+
+        '<div><h1 style="margin-bottom:0;">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</h1></div>'+
+        '<button class="icon-btn" id="btn-settings">⚙ Edit</button>'+
+      '</div>'+
+      '<p class="sub">'+doneCount+' / '+cps.length+' checkpoints logged. Auto check-in fires when you\'re within range; tap a checkpoint any time to log it manually.</p>'+
+      renderTree()+
+      completeBanner+
+      trackBanner+
+      errHtml+
+      '<div id="cp-items">'+itemsHtml+'</div>'+
+      '<button class="btn btn-secondary" id="btn-share" style="margin-top:4px;">Share my check-ins</button>'+
+      '<div class="row" style="margin-top:10px;">'+
+        '<button class="btn btn-ghost btn-sm" id="btn-reset">Reset check-ins</button>'+
+      '</div>'+
+      '<footer>Works offline once loaded · nothing leaves this phone except what you choose to share.</footer>'
+    );
+  }
+
+  function escapeHtml(s){
+    return String(s==null?"":s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function wireRideEvents(){
+    var trackBtn = document.getElementById('btn-track-toggle');
+    if(trackBtn) trackBtn.onclick = function(){ state.tracking ? stopTracking() : startTracking(); };
+
+    document.querySelectorAll('[data-cp]').forEach(function(el){
+      el.onclick = function(){
+        var id = el.getAttribute('data-cp');
+        var cp = state.config.checkpoints.filter(function(c){ return c.id === id; })[0];
+        if(!cp) return;
+        var p = state.progress[id];
+        if(p){
+          toast("🎄 " + cp.name + " — hung at " + fmtTime(p.ts));
+          return;
+        }
+        markCheckedIn(cp, 'manual');
+      };
+    });
+
+    var shareBtn = document.getElementById('btn-share');
+    if(shareBtn) shareBtn.onclick = shareResults;
+
+    var resetBtn = document.getElementById('btn-reset');
+    if(resetBtn) resetBtn.onclick = resetProgress;
+
+    var settingsBtn = document.getElementById('btn-settings');
+    if(settingsBtn) settingsBtn.onclick = function(){
+      draftCheckpoints = null;
+      state.view = 'setup';
+      render();
+    };
+  }
+
+  registerServiceWorker();
+  init();
+})();
+</script>
+</body>
+</html>
