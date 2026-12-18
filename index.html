@@ -397,6 +397,43 @@
     }
   }
 
+  // Manual "TAP IF HERE" now verifies distance before accepting the check-in,
+  // same as auto check-in does, so a rider can't just tap every checkpoint
+  // from the couch. Allows some slack over the stated radius for one-shot
+  // GPS fixes (which tend to be less accurate than a continuous watch).
+  var MANUAL_CHECKIN_TOLERANCE = 2;
+  function attemptManualCheckIn(cp, btnEl){
+    if(btnEl) { btnEl.style.opacity = '0.6'; }
+    toast("Checking your location…");
+    var done = function(){ if(btnEl) btnEl.style.opacity = ''; };
+    var verify = function(pos){
+      done();
+      state.lastPos = pos.coords;
+      var dist = haversine(pos.coords.latitude, pos.coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
+      var limit = (parseFloat(cp.radius) || 80) * MANUAL_CHECKIN_TOLERANCE;
+      if(dist <= limit){
+        markCheckedIn(cp, 'manual');
+      } else {
+        toast("You're " + fmtDist(dist) + " from " + cp.name + " — get closer and try again.");
+        render(true);
+      }
+    };
+    var fail = function(err){
+      done();
+      toast("Couldn't check your location" + (err && err.message ? " (" + err.message + ")" : "") + " — enable location access and try again.");
+    };
+    if(!navigator.geolocation){
+      done();
+      toast("This device doesn't support location, so this can't be verified.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(verify, fail, {
+      enableHighAccuracy: true,
+      maximumAge: 10000,
+      timeout: 10000
+    });
+  }
+
   // ---------- Christmas tree / sticker game ----------
   var ORNAMENT_COLORS = ["#ff5a3c","#ffce45","#43b8ff","#ff78b8","#8d6bff","#2fd480","#ff9344","#45e0e0"];
   var CONFETTI_COLORS = ["#ff5a3c","#ffce45","#43b8ff","#ff78b8","#8d6bff","#2fd480","#ffffff"];
@@ -684,14 +721,33 @@
       return;
     }
     syncDraftFromDOM();
-    // drop a still-blank starter row before appending imports
+    // drop a still-blank starter row before merging imports
     draftCheckpoints = getDraft().filter(function(c){ return c.name || c.lat || c.lng; });
+    // Re-fetching the same route (e.g. after adding a new waypoint on
+    // RideWithGPS) should sync, not duplicate: a point whose name matches an
+    // existing checkpoint updates that checkpoint's coordinates in place;
+    // only a genuinely new name gets added as a new row.
+    var added = 0, updated = 0;
     list.forEach(function(p){
-      draftCheckpoints.push({ id: uid(), name: p.name || "Checkpoint", lat: String(p.lat), lng: String(p.lng), radius: "80" });
+      var name = (p.name || "Checkpoint").trim();
+      var existing = draftCheckpoints.filter(function(c){
+        return c.name && c.name.trim().toLowerCase() === name.toLowerCase();
+      })[0];
+      if(existing){
+        existing.lat = String(p.lat);
+        existing.lng = String(p.lng);
+        updated++;
+      } else {
+        draftCheckpoints.push({ id: uid(), name: name, lat: String(p.lat), lng: String(p.lng), radius: "80" });
+        added++;
+      }
     });
     draftCheckpoints = sortCheckpointsByName(draftCheckpoints);
     render();
-    toast("Imported " + list.length + " checkpoint" + (list.length===1?"":"s") + " — review radii below.");
+    var bits = [];
+    if(added) bits.push(added + " added");
+    if(updated) bits.push(updated + " updated");
+    toast((bits.length ? bits.join(", ") : "No changes") + " — review radii below.");
   }
   var DEFAULT_PROXY_URL = "https://script.google.com/macros/s/AKfycbwOZtKZTXaZM6RMekfJjAVMhM9dTnRQwNMa3eeQVwYwQ4Snz9qsuVUsEoPtb3IDYx0h/exec";
   function savedProxyUrl(){
@@ -992,7 +1048,7 @@
           toast("🎄 " + cp.name + " — hung at " + fmtTime(p.ts));
           return;
         }
-        markCheckedIn(cp, 'manual');
+        attemptManualCheckIn(cp, el);
       };
     });
 
