@@ -325,7 +325,24 @@
   }
 
   // ---------- init ----------
-  function init(){
+  function readRCodeFromQuery(){
+    var s = location.search || "";
+    var m = s.match(/[?&]r=([a-zA-Z0-9_-]+)/);
+    return m ? m[1] : null;
+  }
+  function loadConfigFromShortCode(code){
+    var proxyUrl = savedProxyUrl();
+    var url = proxyUrl.replace(/\/+$/,'') + (proxyUrl.indexOf('?') === -1 ? '?' : '&') + 'action=short_load&code=' + encodeURIComponent(code);
+    return fetch(url, { mode: 'cors' }).then(function(res){
+      if(!res.ok) throw new Error('short_load failed: ' + res.status);
+      return res.json();
+    }).then(function(data){
+      if(data && data.error) throw new Error(data.error);
+      if(!data || !Array.isArray(data.checkpoints)) throw new Error('Invalid config');
+      return data;
+    });
+  }
+  function initFromHashOrStorage(){
     var fromHash = readConfigFromHash();
     if(fromHash){
       fromHash.checkpoints = sortCheckpointsByName(fromHash.checkpoints);
@@ -344,6 +361,35 @@
         state.view = 'setup';
       }
     }
+  }
+  function init(){
+    var rCode = readRCodeFromQuery();
+    if(rCode){
+      loadConfigFromShortCode(rCode).then(function(cfg){
+        cfg.checkpoints = sortCheckpointsByName(cfg.checkpoints);
+        state.config = cfg;
+        saveConfigToStorage(cfg);
+        loadProgress();
+        state.view = 'ride';
+        try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
+        render();
+      }).catch(function(){
+        var fromStorage = readConfigFromStorage();
+        if(fromStorage && fromStorage.checkpoints && fromStorage.checkpoints.length){
+          fromStorage.checkpoints = sortCheckpointsByName(fromStorage.checkpoints);
+          state.config = fromStorage;
+          loadProgress();
+          state.view = 'ride';
+          toast("No connection — loaded your last saved setup instead.");
+        } else {
+          state.view = 'setup';
+          toast("Couldn't reach the server to load this link. Connect once, then try again.");
+        }
+        render();
+      });
+      return;
+    }
+    initFromHashOrStorage();
     render();
   }
 
@@ -906,13 +952,27 @@
     saveConfigToStorage(cfg);
     var json = JSON.stringify(cfg);
     var hash = "#c=" + encodeURIComponent(b64encode(json));
-    var base = location.href.split('#')[0];
+    var base = location.href.split('#')[0].split('?')[0];
     var link = base + hash;
     var box = document.getElementById('generated-link-box');
     if(box){
       box.style.display = 'flex';
       box.querySelector('input').value = link;
     }
+    var proxyUrl = savedProxyUrl();
+    var saveUrl = proxyUrl.replace(/\/+$/,'') + (proxyUrl.indexOf('?') === -1 ? '?' : '&') + 'action=short_save&data=' + encodeURIComponent(json);
+    fetch(saveUrl, { mode: 'cors' }).then(function(res){
+      if(!res.ok) throw new Error('short_save failed');
+      return res.json();
+    }).then(function(data){
+      if(data && data.code){
+        var shortLink = base + "?r=" + data.code;
+        if(box) box.querySelector('input').value = shortLink;
+        toast("Short link ready — copy and share it.");
+      }
+    }).catch(function(){
+      // No connection or proxy unreachable — the long link above still works fine.
+    });
   }
 
   // ---------- render ----------
