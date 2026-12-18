@@ -577,12 +577,32 @@
     });
     return list;
   }
+  // Sorts checkpoints by the number in a "CP3: ..." style name, so display
+  // order always matches the ride's checkpoint numbering regardless of the
+  // order they were imported/added in. Unnumbered names keep their original
+  // relative order, after all numbered ones.
+  function cpSortKey(name){
+    var m = String(name||"").match(/^\s*CP\s*0*(\d+)/i);
+    return m ? parseInt(m[1], 10) : null;
+  }
+  function sortCheckpointsByName(list){
+    return list
+      .map(function(c, i){ return { c: c, i: i, k: cpSortKey(c.name) }; })
+      .sort(function(a, b){
+        if(a.k != null && b.k != null) return a.k - b.k;
+        if(a.k != null) return -1;
+        if(b.k != null) return 1;
+        return a.i - b.i;
+      })
+      .map(function(x){ return x.c; });
+  }
   function saveSetup(andGoToRide){
     var list = readDraftFromDOM().filter(function(c){ return c.name && c.lat && c.lng; });
     if(!list.length){
       toast("Add at least one checkpoint with name, lat and lng.");
       return;
     }
+    list = sortCheckpointsByName(list);
     var titleEl = document.getElementById('ride-title');
     var title = titleEl ? titleEl.value.trim() : "";
     var cfg = { title: title || "RSG Checkpoint Check-in", checkpoints: list };
@@ -661,6 +681,7 @@
     list.forEach(function(p){
       draftCheckpoints.push({ id: uid(), name: p.name || "Checkpoint", lat: String(p.lat), lng: String(p.lng), radius: "80" });
     });
+    draftCheckpoints = sortCheckpointsByName(draftCheckpoints);
     render();
     toast("Imported " + list.length + " checkpoint" + (list.length===1?"":"s") + " — review radii below.");
   }
@@ -740,6 +761,7 @@
       toast("Add at least one checkpoint with name, lat and lng first.");
       return;
     }
+    list = sortCheckpointsByName(list);
     var titleEl = document.getElementById('ride-title');
     var title = titleEl ? titleEl.value.trim() : "";
     var cfg = { title: title || "RSG Checkpoint Check-in", checkpoints: list };
