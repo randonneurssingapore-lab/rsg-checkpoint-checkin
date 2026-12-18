@@ -64,6 +64,8 @@
   .cp-item .meta{font-size:12px;color:var(--muted);margin-top:3px;}
   .cp-thumb{width:38px;height:38px;object-fit:cover;border-radius:9px;flex:none;border:1px solid var(--border);}
   .cp-photo-btn{background:none;border:none;color:var(--muted);font-size:11.5px;text-decoration:underline;text-underline-offset:2px;padding:5px 0 0;margin:0;cursor:pointer;display:block;}
+  .cp-item.finish{border-color:var(--accent);}
+  .finish-badge{display:inline-block;background:var(--accent);color:#fff;font-size:10px;font-weight:800;letter-spacing:.03em;padding:2px 7px;border-radius:999px;vertical-align:middle;}
   .track-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:var(--card2);border:1px solid var(--border);margin-bottom:14px;}
   .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;}
   .dot.live{background:var(--accent2);box-shadow:0 0 0 0 rgba(47,212,128,.6);animation:pulse 1.6s infinite;}
@@ -140,6 +142,12 @@
     var ampm = h >= 12 ? "pm" : "am";
     h = h % 12; if(h === 0) h = 12;
     return h + ":" + (m<10?"0":"")+m + ampm;
+  }
+  function fmtDuration(ms){
+    if(ms == null || ms < 0) return "—";
+    var totalMin = Math.round(ms / 60000);
+    var h = Math.floor(totalMin / 60), m = totalMin % 60;
+    return h > 0 ? (h + "h " + m + "m") : (m + "m");
   }
   function uid(){ return Math.random().toString(36).slice(2,9); }
   function toast(msg){
@@ -609,15 +617,24 @@
   function buildSummaryText(){
     var cps = state.config.checkpoints;
     var title = state.config.title || "RSG Checkpoint Check-in";
+    var finishId = cps.length ? cps[cps.length - 1].id : null;
     var lines = [title, ""];
+    var allTs = [];
     cps.forEach(function(cp){
       var p = state.progress[cp.id];
+      var isFinish = cp.id === finishId;
       if(p){
-        lines.push("✅ " + cp.name + " — " + fmtTime(p.ts) + (p.method==='manual' ? " (manual)" : p.method==='photo' ? " (photo)" : ""));
+        allTs.push(p.ts);
+        lines.push((isFinish ? "🏁 " : "✅ ") + cp.name + (isFinish ? " (FINISH)" : "") + " — " + fmtTime(p.ts) + (p.method==='manual' ? " (manual)" : p.method==='photo' ? " (photo)" : ""));
       } else {
-        lines.push("⏳ " + cp.name + " — not yet");
+        lines.push("⏳ " + cp.name + (isFinish ? " (FINISH)" : "") + " — not yet");
       }
     });
+    var finishEntry = finishId ? state.progress[finishId] : null;
+    if(finishEntry && allTs.length){
+      lines.push("");
+      lines.push("Total time: " + fmtDuration(finishEntry.ts - Math.min.apply(null, allTs)));
+    }
     return lines.join("\n");
   }
   function shareResults(){
@@ -1033,9 +1050,18 @@
     var cfg = state.config;
     var cps = cfg.checkpoints;
     var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
+    var finishId = cps.length ? cps[cps.length - 1].id : null;
+
+    // Elapsed time from the first checkpoint reached to the finish, for a
+    // clear total duration once the ride's done -- this is the number that
+    // actually matters most for a recce.
+    var allTs = cps.map(function(c){ return state.progress[c.id] ? state.progress[c.id].ts : null; }).filter(function(t){ return t != null; });
+    var startTs = allTs.length ? Math.min.apply(null, allTs) : null;
+    var finishEntry = finishId ? state.progress[finishId] : null;
 
     var itemsHtml = cps.map(function(cp){
       var p = state.progress[cp.id];
+      var isFinish = cp.id === finishId;
       var dist = null;
       if(state.lastPos && !p){
         dist = haversine(state.lastPos.latitude, state.lastPos.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
@@ -1043,15 +1069,18 @@
       var methodLabel = p ? (p.method==='manual' ? ' · manual' : p.method==='photo' ? ' · photo' : ' · auto') : '';
       var thumb = (p && p.photo) ? '<img class="cp-thumb" src="'+p.photo+'" alt="">' : '';
       var photoFallback = !p ? '<button class="cp-photo-btn" data-photo-cp="'+cp.id+'">📷 No GPS/signal? Check in with a photo instead</button>' : '';
+      var finishBadge = isFinish ? '<span class="finish-badge">🏁 FINISH</span>' : '';
+      var finishMeta = (isFinish && p && startTs != null) ? ('<div class="meta" style="color:var(--accent2);font-weight:700;">Total time: '+fmtDuration(p.ts - startTs)+'</div>') : '';
       return (
-        '<div class="cp-item'+(p?' done':'')+'" data-cp="'+cp.id+'">'+
+        '<div class="cp-item'+(p?' done':'')+(isFinish?' finish':'')+'" data-cp="'+cp.id+'">'+
           thumb+
           '<div style="flex:1;min-width:0;">'+
-            '<div class="name">'+escapeHtml(cp.name)+'</div>'+
+            '<div class="name">'+escapeHtml(cp.name)+' '+finishBadge+'</div>'+
             '<div class="meta">'+
               (p ? ('Checked in at '+fmtTime(p.ts)+methodLabel) :
                    (dist!=null ? (fmtDist(dist)+' away · radius '+Math.round(cp.radius)+' m') : ('radius '+Math.round(cp.radius)+' m')))+
             '</div>'+
+            finishMeta+
             photoFallback+
           '</div>'+
           '<span class="status-pill '+(p?'pill-done':'pill-pending')+'">'+(p?'✓ DONE':'TAP IF HERE')+'</span>'+
@@ -1070,7 +1099,11 @@
 
     var errHtml = state.lastErr ? ('<div class="hint" style="color:var(--warn);margin-bottom:10px;">⚠ '+escapeHtml(state.lastErr)+' — you can still tap a checkpoint manually when you arrive.</div>') : '';
     var allDone = doneCount === cps.length;
-    var completeBanner = allDone ? '<div class="complete-banner">🎄 Tree complete — every checkpoint hung its ornament!</div>' : '';
+    var totalTimeLine = (allDone && finishEntry && startTs != null) ? ('<div style="font-size:13px;margin-top:4px;opacity:.9;">Total time: '+fmtDuration(finishEntry.ts - startTs)+'</div>') : '';
+    var completeBanner = allDone ?
+      ('<div class="complete-banner">🎄 Tree complete — every checkpoint hung its ornament!'+totalTimeLine+
+        '<button class="btn btn-primary" id="btn-share-done" style="margin-top:10px;">📤 Send your proof now</button>'+
+      '</div>') : '';
 
     return (
       '<div class="top-nav">'+
@@ -1130,6 +1163,9 @@
 
     var shareBtn = document.getElementById('btn-share');
     if(shareBtn) shareBtn.onclick = shareResults;
+
+    var shareDoneBtn = document.getElementById('btn-share-done');
+    if(shareDoneBtn) shareDoneBtn.onclick = shareResults;
 
     var resetBtn = document.getElementById('btn-reset');
     if(resetBtn) resetBtn.onclick = resetProgress;
