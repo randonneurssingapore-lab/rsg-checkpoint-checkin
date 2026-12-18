@@ -62,6 +62,8 @@
   .cp-item.done{border-color:var(--accent2);}
   .cp-item .name{font-weight:700;font-size:15px;}
   .cp-item .meta{font-size:12px;color:var(--muted);margin-top:3px;}
+  .cp-thumb{width:38px;height:38px;object-fit:cover;border-radius:9px;flex:none;border:1px solid var(--border);}
+  .cp-photo-btn{background:none;border:none;color:var(--muted);font-size:11.5px;text-decoration:underline;text-underline-offset:2px;padding:5px 0 0;margin:0;cursor:pointer;display:block;}
   .track-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:var(--card2);border:1px solid var(--border);margin-bottom:14px;}
   .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;}
   .dot.live{background:var(--accent2);box-shadow:0 0 0 0 rgba(47,212,128,.6);animation:pulse 1.6s infinite;}
@@ -307,10 +309,11 @@
     }catch(e){ state.progress = {}; }
   }
   function saveProgress(){
-    if(!state.config) return;
+    if(!state.config) return false;
     try{
       localStorage.setItem(LS_PROGRESS_PREFIX + configHash(state.config), JSON.stringify(state.progress));
-    }catch(e){}
+      return true;
+    }catch(e){ return false; }
   }
 
   // ---------- init ----------
@@ -376,9 +379,19 @@
     state.lastErr = err && err.message ? err.message : 'Location error';
     render(true);
   }
-  function markCheckedIn(cp, method){
-    state.progress[cp.id] = { ts: Date.now(), method: method };
-    saveProgress();
+  function markCheckedIn(cp, method, extra){
+    var entry = { ts: Date.now(), method: method };
+    if(extra){ for(var k in extra){ if(extra.hasOwnProperty(k)) entry[k] = extra[k]; } }
+    state.progress[cp.id] = entry;
+    var saved = saveProgress();
+    var photoDropped = false;
+    if(!saved && entry.photo){
+      // Photo didn't fit in this phone's localStorage quota -- drop just the
+      // photo and keep the check-in itself, rather than losing it entirely.
+      delete entry.photo;
+      saved = saveProgress();
+      photoDropped = true;
+    }
     vibrate(method === 'auto' ? [60,60,60,60,160] : [40]);
     beep();
     state.justEarnedId = cp.id;
@@ -393,18 +406,22 @@
       launchConfetti();
       setTimeout(function(){ state.showConfetti = false; render(); }, 2600);
     } else {
-      toast((method==='auto' ? "📍 Auto check-in: " : "✅ Checked in: ") + cp.name);
+      var label = method==='auto' ? "📍 Auto check-in: " : method==='photo' ? "📷 Photo check-in: " : "✅ Checked in: ";
+      toast(label + cp.name + (photoDropped ? " (photo too big to save)" : ""));
     }
   }
 
   // Manual "TAP IF HERE" now verifies distance before accepting the check-in,
   // same as auto check-in does, so a rider can't just tap every checkpoint
   // from the couch. Allows some slack over the stated radius for one-shot
-  // GPS fixes (which tend to be less accurate than a continuous watch).
+  // GPS fixes (which tend to be less accurate than a continuous watch), and
+  // a generous timeout -- without a data connection a phone has no "assisted
+  // GPS" to speed up the first fix, so a cold GPS lock alone can take a
+  // while even though it needs no signal at all, just a clear sky view.
   var MANUAL_CHECKIN_TOLERANCE = 2;
   function attemptManualCheckIn(cp, btnEl){
     if(btnEl) { btnEl.style.opacity = '0.6'; }
-    toast("Checking your location…");
+    toast("Checking your location — this can take longer with no signal…");
     var done = function(){ if(btnEl) btnEl.style.opacity = ''; };
     var verify = function(pos){
       done();
@@ -414,24 +431,63 @@
       if(dist <= limit){
         markCheckedIn(cp, 'manual');
       } else {
-        toast("You're " + fmtDist(dist) + " from " + cp.name + " — get closer and try again.");
+        toast("You're " + fmtDist(dist) + " from " + cp.name + " — get closer, or use the photo option below.");
         render(true);
       }
     };
     var fail = function(err){
       done();
-      toast("Couldn't check your location" + (err && err.message ? " (" + err.message + ")" : "") + " — enable location access and try again.");
+      toast("Couldn't get a GPS fix" + (err && err.message ? " (" + err.message + ")" : "") + " — try again, or use the photo option below.");
     };
     if(!navigator.geolocation){
       done();
-      toast("This device doesn't support location, so this can't be verified.");
+      toast("This device doesn't support location — use the photo option below instead.");
       return;
     }
     navigator.geolocation.getCurrentPosition(verify, fail, {
       enableHighAccuracy: true,
-      maximumAge: 10000,
-      timeout: 10000
+      maximumAge: 15000,
+      timeout: 25000
     });
+  }
+
+  // Photo fallback: works with zero signal and no GPS fix at all, since it's
+  // just the phone's own camera + local storage -- nothing is uploaded
+  // anywhere. Downscaled and compressed client-side so a handful of these
+  // don't blow past localStorage's quota.
+  var pendingPhotoCp = null;
+  function openPhotoCheckIn(cp){
+    pendingPhotoCp = cp;
+    var input = document.getElementById('cp-photo-input');
+    if(input){ input.value = ''; input.click(); }
+  }
+  function handlePhotoFile(file){
+    if(!file || !pendingPhotoCp) return;
+    var cp = pendingPhotoCp;
+    pendingPhotoCp = null;
+    toast("Processing photo…");
+    var reader = new FileReader();
+    reader.onload = function(e){
+      var img = new Image();
+      img.onload = function(){
+        var maxDim = 900;
+        var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        var w = Math.max(1, Math.round(img.width * scale));
+        var h = Math.max(1, Math.round(img.height * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        var dataUrl = null;
+        try{
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+        }catch(err){ dataUrl = null; }
+        markCheckedIn(cp, 'photo', dataUrl ? { photo: dataUrl } : {});
+      };
+      img.onerror = function(){ toast("Couldn't read that photo — try again."); };
+      img.src = e.target.result;
+    };
+    reader.onerror = function(){ toast("Couldn't read that photo — try again."); };
+    reader.readAsDataURL(file);
   }
 
   // ---------- Christmas tree / sticker game ----------
@@ -557,7 +613,7 @@
     cps.forEach(function(cp){
       var p = state.progress[cp.id];
       if(p){
-        lines.push("✅ " + cp.name + " — " + fmtTime(p.ts) + (p.method==='manual' ? " (manual)" : ""));
+        lines.push("✅ " + cp.name + " — " + fmtTime(p.ts) + (p.method==='manual' ? " (manual)" : p.method==='photo' ? " (photo)" : ""));
       } else {
         lines.push("⏳ " + cp.name + " — not yet");
       }
@@ -984,14 +1040,19 @@
       if(state.lastPos && !p){
         dist = haversine(state.lastPos.latitude, state.lastPos.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
       }
+      var methodLabel = p ? (p.method==='manual' ? ' · manual' : p.method==='photo' ? ' · photo' : ' · auto') : '';
+      var thumb = (p && p.photo) ? '<img class="cp-thumb" src="'+p.photo+'" alt="">' : '';
+      var photoFallback = !p ? '<button class="cp-photo-btn" data-photo-cp="'+cp.id+'">📷 No GPS/signal? Check in with a photo instead</button>' : '';
       return (
         '<div class="cp-item'+(p?' done':'')+'" data-cp="'+cp.id+'">'+
-          '<div>'+
+          thumb+
+          '<div style="flex:1;min-width:0;">'+
             '<div class="name">'+escapeHtml(cp.name)+'</div>'+
             '<div class="meta">'+
-              (p ? ('Checked in at '+fmtTime(p.ts)+(p.method==='manual'?' · manual':' · auto')) :
+              (p ? ('Checked in at '+fmtTime(p.ts)+methodLabel) :
                    (dist!=null ? (fmtDist(dist)+' away · radius '+Math.round(cp.radius)+' m') : ('radius '+Math.round(cp.radius)+' m')))+
             '</div>'+
+            photoFallback+
           '</div>'+
           '<span class="status-pill '+(p?'pill-done':'pill-pending')+'">'+(p?'✓ DONE':'TAP IF HERE')+'</span>'+
         '</div>'
@@ -1022,6 +1083,7 @@
       trackBanner+
       errHtml+
       '<div id="cp-items">'+itemsHtml+'</div>'+
+      '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
       '<button class="btn btn-secondary" id="btn-share" style="margin-top:4px;">Share my check-ins</button>'+
       '<div class="row" style="margin-top:10px;">'+
         '<button class="btn btn-ghost btn-sm" id="btn-reset">Reset check-ins</button>'+
@@ -1051,6 +1113,20 @@
         attemptManualCheckIn(cp, el);
       };
     });
+
+    document.querySelectorAll('[data-photo-cp]').forEach(function(btn){
+      btn.onclick = function(e){
+        e.stopPropagation();
+        var id = btn.getAttribute('data-photo-cp');
+        var cp = state.config.checkpoints.filter(function(c){ return c.id === id; })[0];
+        if(cp) openPhotoCheckIn(cp);
+      };
+    });
+
+    var photoInput = document.getElementById('cp-photo-input');
+    if(photoInput) photoInput.onchange = function(){
+      if(photoInput.files && photoInput.files[0]) handlePhotoFile(photoInput.files[0]);
+    };
 
     var shareBtn = document.getElementById('btn-share');
     if(shareBtn) shareBtn.onclick = shareResults;
