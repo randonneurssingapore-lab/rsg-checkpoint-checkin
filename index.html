@@ -1295,8 +1295,7 @@
 
     return (
       '<div class="top-nav">'+
-        '<div><h1 style="margin-bottom:0;">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</h1></div>'+
-        '<button class="icon-btn" id="btn-settings">⚙ Edit</button>'+
+        '<div><h1 id="ride-title-trigger" style="margin-bottom:0;user-select:none;-webkit-user-select:none;">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</h1></div>'+
       '</div>'+
       '<p class="sub">'+doneCount+' / '+cps.length+' checkpoints logged. Auto check-in fires when you\'re within range; tap a checkpoint any time to log it manually.</p>'+
       renderTree()+
@@ -1369,12 +1368,41 @@
     var gpxBtn = document.getElementById('btn-download-gpx');
     if(gpxBtn) gpxBtn.onclick = downloadGpx;
 
-    var settingsBtn = document.getElementById('btn-settings');
-    if(settingsBtn) settingsBtn.onclick = function(){
-      draftCheckpoints = null;
-      state.view = 'setup';
-      render();
-    };
+    // The setup/edit screen is no longer a visible button on the rider
+    // screen -- riders kept wandering into it by accident. It's reachable
+    // only by a long-press on the ride title, which the organizer can be
+    // told about but a casual rider won't stumble onto.
+    var titleEl = document.getElementById('ride-title-trigger');
+    if(titleEl){
+      var pressTimer = null;
+      var openSetup = function(){
+        pressTimer = null;
+        var ok = true;
+        try{
+          ok = window.confirm("Organizer setup. Only continue if you set up this ride.\n\nEditing here only changes the copy on THIS phone and makes a new link — it won't change what other riders already have.");
+        }catch(e){ ok = true; }
+        if(ok){
+          draftCheckpoints = null;
+          state.view = 'setup';
+          render();
+        }
+      };
+      var startPress = function(){
+        clearTimeout(pressTimer);
+        pressTimer = setTimeout(openSetup, 1200);
+      };
+      var cancelPress = function(){
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      };
+      titleEl.addEventListener('touchstart', startPress, { passive: true });
+      titleEl.addEventListener('touchend', cancelPress);
+      titleEl.addEventListener('touchcancel', cancelPress);
+      titleEl.addEventListener('touchmove', cancelPress);
+      titleEl.addEventListener('mousedown', startPress);
+      titleEl.addEventListener('mouseup', cancelPress);
+      titleEl.addEventListener('mouseleave', cancelPress);
+    }
   }
 
   registerServiceWorker();
