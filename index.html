@@ -500,6 +500,12 @@
       var label = method==='auto' ? "📍 Auto check-in: " : method==='photo' ? "📷 Photo check-in: " : "✅ Checked in: ";
       toast(label + cp.name + (photoDropped ? " (photo too big to save)" : ""));
     }
+    // This is the one place every check-in method (auto/manual/photo) ends
+    // up, so it's the right place to refresh the screen -- a manual tap or
+    // a photo check-in previously saved the data fine but never redrew the
+    // page, so the checklist item and the tree both silently stayed stuck
+    // on "not yet" until something else happened to trigger a re-render.
+    render(true);
   }
 
   // Manual "TAP IF HERE" now verifies distance before accepting the check-in,
