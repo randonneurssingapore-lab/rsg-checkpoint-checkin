@@ -634,9 +634,18 @@
       var inner = earned
         ? ornamentShape(shapeKind, color)
         : '<circle cx="0" cy="0" r="12" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="3 3"/>';
-      return '<g class="'+cls+'" data-cp="'+cp.id+'" transform="translate('+x+','+y+')">'+
-               '<title>'+escapeHtml(cp.name)+(earned ? ' — hung' : ' — not yet')+'</title>'+
-               inner+
+      // Position and animation are on two separate <g>s deliberately: a CSS
+      // animation that sets `transform` on an SVG element REPLACES that
+      // element's own transform="translate(...)" attribute rather than
+      // combining with it, which was snapping every earned ornament to
+      // (0,0) -- off in the tree's top corner, invisible among the other
+      // ornaments doing the same thing. Keeping the position on an
+      // untouched outer <g> and only animating an inner one fixes that.
+      return '<g transform="translate('+x+','+y+')">'+
+               '<g class="'+cls+'" data-cp="'+cp.id+'">'+
+                 '<title>'+escapeHtml(cp.name)+(earned ? ' — hung' : ' — not yet')+'</title>'+
+                 inner+
+               '</g>'+
              '</g>';
     }).join('');
 
