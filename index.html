@@ -112,6 +112,7 @@
   // ---------- storage keys ----------
   var LS_CONFIG = "rsg_cp_config_v1";
   var LS_PROGRESS_PREFIX = "rsg_cp_progress_v1_";
+  var LS_TRAIL_PREFIX = "rsg_cp_trail_v1_";
   var LS_PROXY_URL = "rsg_rwgps_proxy_url_v1";
 
   // ---------- helpers ----------
@@ -214,6 +215,8 @@
     view: 'loading',
     config: null,
     progress: {},     // checkpointId -> {ts, method}
+    trail: [],        // [{lat, lng, t}], recorded while tracking is on
+    showRoute: false,
     tracking: false,
     watchId: null,
     lastPos: null,
@@ -315,6 +318,7 @@
       var raw = localStorage.getItem(LS_PROGRESS_PREFIX + configHash(state.config));
       state.progress = raw ? JSON.parse(raw) : {};
     }catch(e){ state.progress = {}; }
+    loadTrail();
   }
   function saveProgress(){
     if(!state.config) return false;
@@ -322,6 +326,38 @@
       localStorage.setItem(LS_PROGRESS_PREFIX + configHash(state.config), JSON.stringify(state.progress));
       return true;
     }catch(e){ return false; }
+  }
+
+  // ---------- route trail (breadcrumbs) ----------
+  // Recorded locally only, same as everything else here -- nothing leaves
+  // the phone automatically. Lets a rider see/export the path they actually
+  // rode, not just the checkpoint-arrival timestamps.
+  var TRAIL_MIN_INTERVAL_MS = 15000; // don't log more than ~1 point/15s
+  var TRAIL_MIN_DIST_M = 20;         // ...unless they've moved a fair bit
+  function loadTrail(){
+    if(!state.config){ state.trail = []; return; }
+    try{
+      var raw = localStorage.getItem(LS_TRAIL_PREFIX + configHash(state.config));
+      state.trail = raw ? JSON.parse(raw) : [];
+    }catch(e){ state.trail = []; }
+  }
+  function saveTrail(){
+    if(!state.config) return false;
+    try{
+      localStorage.setItem(LS_TRAIL_PREFIX + configHash(state.config), JSON.stringify(state.trail));
+      return true;
+    }catch(e){ return false; }
+  }
+  function recordTrailPoint(coords){
+    var last = state.trail.length ? state.trail[state.trail.length - 1] : null;
+    var now = Date.now();
+    if(last){
+      var dt = now - last.t;
+      var d = haversine(last.lat, last.lng, coords.latitude, coords.longitude);
+      if(dt < TRAIL_MIN_INTERVAL_MS && d < TRAIL_MIN_DIST_M) return;
+    }
+    state.trail.push({ lat: coords.latitude, lng: coords.longitude, t: now });
+    saveTrail();
   }
 
   // ---------- init ----------
@@ -418,6 +454,7 @@
   function onPosition(pos){
     state.lastPos = pos.coords;
     state.lastErr = null;
+    recordTrailPoint(pos.coords);
     var cps = state.config.checkpoints;
     for(var i=0;i<cps.length;i++){
       var cp = cps[i];
@@ -655,7 +692,9 @@
     if(!ok) return;
     state.progress = {};
     state.wasComplete = false;
+    state.trail = [];
     saveProgress();
+    saveTrail();
     render();
   }
 
@@ -706,6 +745,95 @@
     } else {
       fallback();
     }
+  }
+
+  // ---------- route export (GPX) ----------
+  // A real, standard route file -- opens in RideWithGPS, Strava, Garmin
+  // Connect, Google Earth, whatever the organizer already uses to look at
+  // a ride on a map. Built entirely client-side from the local trail, so
+  // this still works with zero connectivity.
+  function buildGpxXml(){
+    var cfg = state.config;
+    var trail = state.trail || [];
+    var cps = cfg.checkpoints || [];
+    function isoTime(t){ return new Date(t).toISOString(); }
+    var wpts = cps.map(function(cp){
+      var p = state.progress[cp.id];
+      return '<wpt lat="'+cp.lat+'" lon="'+cp.lng+'"><name>'+escapeHtml(cp.name)+'</name>'+
+        (p ? ('<time>'+isoTime(p.ts)+'</time><desc>Checked in '+escapeHtml(fmtTime(p.ts))+'</desc>') : '')+
+        '</wpt>';
+    }).join('');
+    var trkpts = trail.map(function(pt){
+      return '<trkpt lat="'+pt.lat+'" lon="'+pt.lng+'"><time>'+isoTime(pt.t)+'</time></trkpt>';
+    }).join('');
+    return '<?xml version="1.0" encoding="UTF-8"?>\n'+
+      '<gpx version="1.1" creator="RSG Checkpoint Check-in" xmlns="http://www.topografix.com/GPX/1/1">\n'+
+      '<metadata><name>'+escapeHtml(cfg.title || 'RSG Ride')+'</name></metadata>\n'+
+      wpts+
+      '<trk><name>'+escapeHtml(cfg.title || 'RSG Ride')+'</name><trkseg>'+trkpts+'</trkseg></trk>\n'+
+      '</gpx>';
+  }
+  function downloadGpx(){
+    if(!state.trail || !state.trail.length){
+      toast("No route recorded yet — turn on Tracking while you ride to record one.");
+      return;
+    }
+    var xml = buildGpxXml();
+    var fileName = (state.config.title || 'rsg-ride').replace(/[^a-z0-9]+/gi,'-').toLowerCase() + '-route.gpx';
+    var blob = new Blob([xml], { type: 'application/gpx+xml' });
+    if(navigator.canShare && navigator.share){
+      try{
+        var file = new File([blob], fileName, { type: 'application/gpx+xml' });
+        if(navigator.canShare({ files: [file] })){
+          navigator.share({ files: [file], title: 'My route' }).catch(function(){});
+          return;
+        }
+      }catch(e){}
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+    toast("Route saved as " + fileName);
+  }
+
+  // Quick offline preview of the path -- no map tiles (those need a live
+  // connection), just the recorded points plotted against each other with
+  // checkpoints marked, so a rider can see their own route right on the
+  // phone with zero signal.
+  function buildRouteSvg(){
+    var trail = state.trail || [];
+    var cps = (state.config && state.config.checkpoints) || [];
+    var pts = trail.map(function(p){ return { lat: p.lat, lng: p.lng }; });
+    var cpPts = cps.map(function(c){ return { lat: parseFloat(c.lat), lng: parseFloat(c.lng) }; });
+    var all = pts.concat(cpPts);
+    if(!all.length) return '<div class="hint">No GPS points recorded yet — turn on Tracking while you ride.</div>';
+    var lats = all.map(function(p){ return p.lat; }), lngs = all.map(function(p){ return p.lng; });
+    var minLat = Math.min.apply(null, lats), maxLat = Math.max.apply(null, lats);
+    var minLng = Math.min.apply(null, lngs), maxLng = Math.max.apply(null, lngs);
+    var W = 320, H = 320, PAD = 20;
+    var spanLat = Math.max(maxLat - minLat, 0.0005);
+    var midLatRad = (minLat + maxLat) / 2 * Math.PI / 180;
+    var lngScale = Math.cos(midLatRad) || 1;
+    var spanLng = Math.max((maxLng - minLng) * lngScale, 0.0005);
+    function proj(p){
+      var x = PAD + ((p.lng - minLng) * lngScale) / spanLng * (W - 2*PAD);
+      var y = PAD + (1 - (p.lat - minLat) / spanLat) * (H - 2*PAD);
+      return [x, y];
+    }
+    var pathPts = pts.map(proj);
+    var pathD = pathPts.length ? ('M' + pathPts.map(function(xy){ return xy[0].toFixed(1)+','+xy[1].toFixed(1); }).join(' L')) : '';
+    var cpMarkers = cpPts.map(function(c, i){
+      var xy = proj(c);
+      var isFinish = i === cpPts.length - 1;
+      return '<circle cx="'+xy[0].toFixed(1)+'" cy="'+xy[1].toFixed(1)+'" r="6" fill="'+(isFinish?'#e24a4a':'#2a9d5c')+'" stroke="#fff" stroke-width="1.5"/>'+
+        '<text x="'+(xy[0]+8).toFixed(1)+'" y="'+(xy[1]+4).toFixed(1)+'" font-size="9" fill="#333">'+(i+1)+'</text>';
+    }).join('');
+    return '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:360px;background:#f4f4f2;border-radius:10px;display:block;margin:0 auto;">'+
+      (pathD ? '<path d="'+pathD+'" fill="none" stroke="#3366cc" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' : '')+
+      cpMarkers+
+      '</svg>';
   }
 
   // ---------- setup screen ----------
@@ -1178,6 +1306,11 @@
       '<div id="cp-items">'+itemsHtml+'</div>'+
       '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
       '<button class="btn btn-secondary" id="btn-share" style="margin-top:4px;">Share my check-ins</button>'+
+      '<div class="row" style="margin-top:8px;">'+
+        '<button class="btn btn-ghost btn-sm" id="btn-toggle-route">'+(state.showRoute?'Hide my route':'🗺️ View my route')+'</button>'+
+        '<button class="btn btn-ghost btn-sm" id="btn-download-gpx">⬇️ Download route (GPX)</button>'+
+      '</div>'+
+      (state.showRoute ? ('<div class="card" style="margin-top:10px;">'+buildRouteSvg()+'<div class="hint" style="margin-top:6px;">'+(state.trail?state.trail.length:0)+' GPS points recorded this ride. Download the GPX to see it on a real map.</div></div>') : '')+
       '<div class="row" style="margin-top:10px;">'+
         '<button class="btn btn-ghost btn-sm" id="btn-reset">Reset check-ins</button>'+
       '</div>'+
@@ -1229,6 +1362,12 @@
 
     var resetBtn = document.getElementById('btn-reset');
     if(resetBtn) resetBtn.onclick = resetProgress;
+
+    var toggleRouteBtn = document.getElementById('btn-toggle-route');
+    if(toggleRouteBtn) toggleRouteBtn.onclick = function(){ state.showRoute = !state.showRoute; render(); };
+
+    var gpxBtn = document.getElementById('btn-download-gpx');
+    if(gpxBtn) gpxBtn.onclick = downloadGpx;
 
     var settingsBtn = document.getElementById('btn-settings');
     if(settingsBtn) settingsBtn.onclick = function(){
