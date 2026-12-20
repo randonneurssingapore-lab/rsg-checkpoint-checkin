@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RSG Checkpoint Check-in</title>
 <meta name="description" content="Offline checkpoint check-in for Randonneurs Singapore rides.">
-<meta name="theme-color" content="#0b1016">
+<meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -99,6 +99,66 @@
   @keyframes confettiFall{to{transform:translateY(112vh) rotate(540deg);opacity:.2;}}
   .complete-banner{background:linear-gradient(135deg,#1c3a2c,#163226);border:1px solid var(--accent2);border-radius:14px;padding:14px;text-align:center;margin-bottom:14px;font-weight:700;}
   @media (prefers-color-scheme: light){ .complete-banner{background:linear-gradient(135deg,#e4f6ec,#d5f2e2);} }
+
+  /* ---------- RSG Christmas theme (rider-facing ride screen only) ---------- */
+  .xmas{
+    --xr:#e2231a; --xr-dark:#b5150f; --xbg:#ffffff; --xtext:#1a1a1a; --xmuted:#8a8a8a; --xline:#f0d9d7;
+    background:var(--xbg); color:var(--xtext); margin:-20px -16px -48px; padding:16px 16px 40px;
+    font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+    min-height:100vh; position:relative;
+  }
+  .xmas .x-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:10px;}
+  .xmas .x-brand{font-weight:900;font-size:26px;letter-spacing:-.01em;color:var(--xr);line-height:1;text-transform:uppercase;}
+  .xmas .x-sub{font-weight:800;font-size:10.5px;letter-spacing:.22em;color:var(--xr);text-transform:uppercase;margin-top:2px;}
+  .xmas .x-ride-title{font-size:11px;color:var(--xmuted);font-weight:700;letter-spacing:.03em;margin-top:6px;max-width:220px;user-select:none;-webkit-user-select:none;}
+  .x-burger{background:none;border:none;color:var(--xr);font-size:22px;line-height:1;cursor:pointer;padding:6px;flex:none;}
+  .x-menu{position:absolute;right:16px;top:58px;background:#fff;border:1.5px solid var(--xr);border-radius:14px;box-shadow:0 12px 28px rgba(0,0,0,.14);z-index:40;overflow:hidden;min-width:200px;}
+  .x-menu button{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--xline);color:var(--xtext);font-size:13px;font-weight:700;padding:13px 16px;cursor:pointer;}
+  .x-menu button:last-child{border-bottom:none;}
+  .x-menu button:active{background:#fff5f4;}
+
+  .x-tree-wrap{position:relative;margin:4px auto 2px;max-width:320px;}
+  .x-tree-svg{width:100%;display:block;}
+  .x-orn-empty{fill:#fff;stroke:var(--xline);stroke-width:2;}
+  .x-orn-ring{fill:none;stroke:rgba(0,0,0,.12);stroke-width:1.5;}
+  .x-orn.earned{animation:xOrnPop .5s cubic-bezier(.34,1.56,.64,1) both;}
+  @keyframes xOrnPop{0%{transform:scale(0) rotate(-18deg);opacity:0}60%{transform:scale(1.18) rotate(6deg);opacity:1}100%{transform:scale(1) rotate(0)}}
+  .x-orn{cursor:pointer;}
+
+  .x-progress{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 18px;}
+  .x-progress-count{font-size:30px;font-weight:900;color:var(--xr);line-height:1;}
+  .x-progress-count small{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--xtext);display:block;margin-top:4px;}
+  .x-stepper{display:flex;align-items:center;gap:7px;}
+  .x-stepper .seg{width:20px;height:2px;background:var(--xline);}
+  .x-stepper .dot{width:11px;height:11px;border-radius:50%;border:2px solid var(--xr);background:#fff;flex:none;}
+  .x-stepper .dot.on{background:var(--xr);}
+
+  .x-list{margin-top:4px;}
+  .x-cp-card{display:flex;align-items:center;gap:12px;background:#fff;border:1.5px solid var(--xline);border-radius:16px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
+  .x-cp-card.done{border-color:var(--xr);background:#fff8f7;}
+  .x-cp-card .x-thumb{width:44px;height:44px;border-radius:50%;flex:none;object-fit:cover;border:2px solid var(--xr);background:#fdf0ef;}
+  .x-cp-card .x-thumb-empty{width:44px;height:44px;border-radius:50%;flex:none;border:2px dashed var(--xline);display:flex;align-items:center;justify-content:center;font-size:17px;color:var(--xline);}
+  .x-cp-card .x-name{font-weight:800;font-size:13.5px;text-transform:uppercase;letter-spacing:.01em;}
+  .x-cp-card .x-meta{font-size:11.5px;color:var(--xmuted);margin-top:2px;}
+  .x-cp-card .x-pill{margin-left:auto;font-size:10px;font-weight:800;letter-spacing:.04em;padding:4px 10px;border-radius:999px;flex:none;white-space:nowrap;}
+  .x-pill-pending{background:#f4f4f4;color:var(--xmuted);}
+  .x-pill-done{background:var(--xr);color:#fff;}
+  .x-photo-link{background:none;border:none;color:var(--xmuted);font-size:10.5px;text-decoration:underline;padding:3px 0 0;margin:0;cursor:pointer;display:block;}
+
+  .x-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:none;border-radius:999px;padding:15px 18px;font-size:13px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;}
+  .x-btn-primary{background:var(--xr);color:#fff;}
+  .x-btn-outline{background:#fff;color:var(--xr);border:2px solid var(--xr);}
+  .x-btn:active{transform:scale(.98);}
+
+  .x-reveal{position:fixed;inset:0;background:#fff;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px 28px;text-align:center;animation:xFadeIn .25s ease both;}
+  @keyframes xFadeIn{from{opacity:0}to{opacity:1}}
+  .x-reveal-ball{width:230px;height:230px;border-radius:50%;background:radial-gradient(circle at 35% 30%, #fff, #fdeceb 60%, #fbdedb);border:3px solid var(--xr);display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:26px;position:relative;box-shadow:0 18px 40px rgba(226,35,26,.18);}
+  .x-reveal-ball::before{content:"";position:absolute;top:-34px;left:50%;width:4px;height:40px;background:var(--xr);transform:translateX(-50%);}
+  .x-reveal-ball img{width:100%;height:100%;object-fit:cover;}
+  .x-reveal-ball .x-ball-fallback{font-size:54px;}
+  .x-reveal-kicker{font-weight:900;font-size:13px;letter-spacing:.14em;color:var(--xr);text-transform:uppercase;margin-bottom:6px;}
+  .x-reveal-name{font-weight:900;font-size:19px;text-transform:uppercase;letter-spacing:.01em;margin-bottom:28px;max-width:280px;}
+  .x-reveal-btn{max-width:280px;}
 </style>
 </head>
 <body>
@@ -229,7 +289,10 @@
     swReg: null,
     justEarnedId: null,
     showConfetti: false,
-    wasComplete: false
+    wasComplete: false,
+    revealCp: null,
+    revealWasFinish: false,
+    showMenu: false
   };
 
   // ---------- PWA install + offline update wiring ----------
@@ -490,16 +553,17 @@
 
     var cps = state.config.checkpoints;
     var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
-    if(doneCount >= cps.length && !state.wasComplete){
+    var justCompleted = doneCount >= cps.length && !state.wasComplete;
+    if(justCompleted){
       state.wasComplete = true;
-      state.showConfetti = true;
-      toast("🎄 Tree complete! Every ornament's hung.");
-      launchConfetti();
-      setTimeout(function(){ state.showConfetti = false; render(); }, 2600);
-    } else {
-      var label = method==='auto' ? "📍 Auto check-in: " : method==='photo' ? "📷 Photo check-in: " : "✅ Checked in: ";
-      toast(label + cp.name + (photoDropped ? " (photo too big to save)" : ""));
     }
+    // The full-screen "new sticker" reveal is the main feedback for every
+    // check-in method now (matches the RSG Christmas mockup); the toast
+    // stays as a secondary, lower-priority echo, sitting behind the reveal
+    // overlay (z-index) so it never visually competes with it.
+    state.revealCp = cp;
+    state.revealWasFinish = justCompleted;
+    if(photoDropped) toast(cp.name + " — check-in saved (photo too big to save)");
     // This is the one place every check-in method (auto/manual/photo) ends
     // up, so it's the right place to refresh the screen -- a manual tap or
     // a photo check-in previously saved the data fine but never redrew the
@@ -623,31 +687,55 @@
                '<rect x="-2.6" y="-17" width="5.2" height="4.5" rx="1.4" fill="#d8c27a"/>';
     }
   }
+  // Slot positions for the bicycle-tree's ornament baubles, within the
+  // 0 0 300 380 viewBox used by the new RSG Christmas tree below. Scattered
+  // along the frame's two diagonals and centre strut, same wrap-around
+  // logic as before for ride configs with more than 12 checkpoints.
+  var XMAS_TREE_SLOTS = [
+    {x:150,y:132},
+    {x:118,y:158},{x:182,y:158},
+    {x:100,y:188},{x:150,y:180},{x:200,y:188},
+    {x:112,y:224},{x:150,y:234},{x:188,y:224},
+    {x:104,y:260},{x:150,y:270},{x:196,y:260}
+  ];
   function renderTree(){
     var cfg = state.config, cps = cfg.checkpoints;
     var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
     var allDone = doneCount === cps.length;
+    var defsHtml = '';
 
     var ornamentsHtml = cps.map(function(cp, i){
-      var slot = TREE_SLOTS[i % TREE_SLOTS.length];
-      var wrapIdx = Math.floor(i / TREE_SLOTS.length);
+      var slot = XMAS_TREE_SLOTS[i % XMAS_TREE_SLOTS.length];
+      var wrapIdx = Math.floor(i / XMAS_TREE_SLOTS.length);
       var x = slot.x + (wrapIdx ? ((i % 3) - 1) * 10 : 0);
       var y = slot.y + wrapIdx * 16;
       var earned = !!state.progress[cp.id];
       var color = ORNAMENT_COLORS[i % ORNAMENT_COLORS.length];
       var shapeKind = i % 6;
-      var cls = 'orn ' + (earned ? 'earned' : 'empty') + (state.justEarnedId === cp.id ? ' orn-new' : '');
-      var inner = earned
-        ? ornamentShape(shapeKind, color)
-        : '<circle cx="0" cy="0" r="12" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="3 3"/>';
+      var r = 18;
+      var cls = 'x-orn ' + (earned ? 'earned' : '') + (state.justEarnedId === cp.id ? ' orn-new' : '');
+      var inner;
+      if(!earned){
+        inner = '<circle r="'+r+'" class="x-orn-empty"/><circle r="'+(r-5)+'" class="x-orn-ring"/>';
+      } else if(cp.icon){
+        var clipId = 'ornclip-' + cp.id;
+        defsHtml += '<clipPath id="'+clipId+'"><circle r="'+r+'"/></clipPath>';
+        inner =
+          '<circle r="'+r+'" fill="#fff"/>'+
+          '<image href="'+cp.icon+'" x="'+(-r)+'" y="'+(-r)+'" width="'+(r*2)+'" height="'+(r*2)+'" clip-path="url(#'+clipId+')" preserveAspectRatio="xMidYMid slice"/>'+
+          '<circle r="'+r+'" fill="none" stroke="var(--xr)" stroke-width="2.5"/>';
+      } else {
+        inner = '<circle r="'+r+'" fill="#fff" stroke="var(--xr)" stroke-width="2.5"/>'+ornamentShape(shapeKind, color);
+      }
       // Position and animation are on two separate <g>s deliberately: a CSS
       // animation that sets `transform` on an SVG element REPLACES that
       // element's own transform="translate(...)" attribute rather than
       // combining with it, which was snapping every earned ornament to
-      // (0,0) -- off in the tree's top corner, invisible among the other
-      // ornaments doing the same thing. Keeping the position on an
-      // untouched outer <g> and only animating an inner one fixes that.
+      // (0,0) -- invisible among the other ornaments doing the same thing.
+      // Keeping the position on an untouched outer <g> and only animating
+      // an inner one fixes that.
       return '<g transform="translate('+x+','+y+')">'+
+               '<line x1="0" y1="'+(-r-7)+'" x2="0" y2="'+(-r-1)+'" stroke="var(--xr)" stroke-width="2"/>'+
                '<g class="'+cls+'" data-cp="'+cp.id+'">'+
                  '<title>'+escapeHtml(cp.name)+(earned ? ' — hung' : ' — not yet')+'</title>'+
                  inner+
@@ -655,32 +743,60 @@
              '</g>';
     }).join('');
 
-    var lights = [
-      {x:110,y:115},{x:190,y:115},{x:85,y:165},{x:215,y:165},
-      {x:150,y:155},{x:65,y:215},{x:235,y:215},{x:150,y:205},
-      {x:55,y:262},{x:245,y:262},{x:150,y:255}
-    ].map(function(p,i){
-      return '<circle class="light" style="animation-delay:'+((i%5)*0.25)+'s" cx="'+p.x+'" cy="'+p.y+'" r="3.2" fill="#ffd866"/>';
+    // A red line-art bicycle shaped like a Christmas tree: wheel as the
+    // base/pot, frame triangle as the tree's silhouette, a chainring at the
+    // crossbar, a drop-handlebar squiggle near the top, and a few pine
+    // sprigs along the frame for a touch of green.
+    var pine = [
+      {x:118,y:150,r:-28},{x:182,y:150,r:28},
+      {x:100,y:205,r:-24},{x:200,y:205,r:24},
+      {x:108,y:252,r:-20},{x:192,y:252,r:20}
+    ].map(function(p){
+      return '<g transform="translate('+p.x+','+p.y+') rotate('+p.r+')">'+
+        '<path d="M0,0 L-12,-9 M0,0 L-14,2 M0,0 L-11,12" stroke="#2f8f52" stroke-width="2.4" stroke-linecap="round" fill="none"/>'+
+      '</g>';
     }).join('');
 
     var svg =
-      '<svg class="tree-svg-wrap" viewBox="0 0 300 350" xmlns="http://www.w3.org/2000/svg">'+
-        '<polygon points="150,55 90,175 210,175" fill="#1d6b43" stroke="#124b2d" stroke-width="2"/>'+
-        '<polygon points="150,105 60,235 240,235" fill="#237a4b" stroke="#124b2d" stroke-width="2"/>'+
-        '<polygon points="150,160 40,300 260,300" fill="#2a8954" stroke="#124b2d" stroke-width="2"/>'+
-        '<rect x="134" y="300" width="32" height="30" rx="3" fill="#6b4328"/>'+
-        lights+
-        '<g class="star-glow'+(allDone?' complete':'')+'" transform="translate(150,38)">'+
-          '<path d="M0,-20 L5.9,-6 L20,-6 L8.5,2.5 L13,18 L0,8.8 L-13,18 L-8.5,2.5 L-20,-6 L-5.9,-6 Z" fill="'+(allDone?'#ffd866':'#8aa0a0')+'" stroke="#8a6b1f" stroke-width="1"/>'+
+      '<svg class="x-tree-svg" viewBox="0 0 300 380" xmlns="http://www.w3.org/2000/svg">'+
+        '<defs>'+defsHtml+'</defs>'+
+        '<ellipse cx="150" cy="358" rx="70" ry="10" fill="#fdeceb"/>'+
+        pine+
+        '<g fill="none" stroke="var(--xr)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">'+
+          '<line x1="150" y1="58" x2="150" y2="112"/>'+
+          '<line x1="150" y1="112" x2="97" y2="300"/>'+
+          '<line x1="150" y1="112" x2="203" y2="300"/>'+
+          '<line x1="121" y1="208" x2="179" y2="208"/>'+
+          '<path d="M128,112 Q150,96 172,112" stroke-width="4"/>'+
+        '</g>'+
+        '<g transform="translate(150,208)">'+
+          '<circle r="15" fill="#fff" stroke="var(--xr)" stroke-width="4"/>'+
+          '<circle r="4" fill="var(--xr)"/>'+
+        '</g>'+
+        '<circle cx="150" cy="300" r="56" fill="none" stroke="var(--xr)" stroke-width="5"/>'+
+        '<circle cx="150" cy="300" r="7" fill="var(--xr)"/>'+
+        [0,45,90,135].map(function(a){
+          var rad = a * Math.PI / 180;
+          var dx = Math.cos(rad) * 54, dy = Math.sin(rad) * 54;
+          return '<line x1="'+(150-dx)+'" y1="'+(300-dy)+'" x2="'+(150+dx)+'" y2="'+(300+dy)+'" stroke="var(--xr)" stroke-width="2"/>';
+        }).join('')+
+        '<g class="star-glow'+(allDone?' complete':'')+'" transform="translate(150,40)">'+
+          '<path d="M0,-18 L5.3,-5.4 L18,-5.4 L7.6,2.2 L11.7,16.2 L0,7.9 L-11.7,16.2 L-7.6,2.2 L-18,-5.4 L-5.3,-5.4 Z" fill="'+(allDone?'#ffd866':'var(--xr)')+'" stroke="'+(allDone?'#b8900c':'var(--xr-dark)')+'" stroke-width="1"/>'+
         '</g>'+
         ornamentsHtml+
       '</svg>';
 
+    var dotsHtml = cps.map(function(c, i){
+      var on = !!state.progress[c.id];
+      var seg = i < cps.length - 1 ? '<span class="seg"></span>' : '';
+      return '<span class="dot'+(on?' on':'')+'"></span>'+seg;
+    }).join('');
+
     return (
-      '<div class="tree-card">'+
-        '<div class="tree-head"><span class="ttl">🎄 Your Checkpoint Tree</span><span class="cnt">'+doneCount+' / '+cps.length+' ornaments</span></div>'+
-        svg+
-        '<div class="tree-caption">'+(allDone ? 'Every ornament\'s hung — tree\'s complete!' : 'Pass a checkpoint to hang its ornament.')+'</div>'+
+      '<div class="x-tree-wrap">'+svg+'</div>'+
+      '<div class="x-progress">'+
+        '<div class="x-progress-count">'+doneCount+' / '+cps.length+'<small>CHECKPOINTS COLLECTED</small></div>'+
+        '<div class="x-stepper">'+dotsHtml+'</div>'+
       '</div>'
     );
   }
@@ -700,6 +816,16 @@
     document.body.appendChild(layer);
     setTimeout(function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 3400);
   }
+  function dismissReveal(){
+    var wasFinish = state.revealWasFinish;
+    state.revealCp = null;
+    state.revealWasFinish = false;
+    render();
+    if(wasFinish){
+      launchConfetti();
+      setTimeout(function(){ render(); }, 2600);
+    }
+  }
   function resetProgress(){
     if(!confirm) {} // sandboxed confirm unavailable in some contexts; fallback below
     var ok = true;
@@ -708,6 +834,8 @@
     state.progress = {};
     state.wasComplete = false;
     state.trail = [];
+    state.revealCp = null;
+    state.showMenu = false;
     saveProgress();
     saveTrail();
     render();
@@ -872,6 +1000,12 @@
     render();
   }
   function readDraftFromDOM(){
+    // The checkpoint icon (artwork shown as the ornament on the rider's
+    // tree) isn't a form field -- it's uploaded straight into the draft
+    // array as a data URL -- so it has to be carried forward from the
+    // current draft by id rather than read out of an <input>.
+    var existingById = {};
+    (draftCheckpoints || []).forEach(function(c){ existingById[c.id] = c; });
     var rows = document.querySelectorAll('.cp-row');
     var list = [];
     rows.forEach(function(row){
@@ -880,9 +1014,55 @@
       var lat = row.querySelector('.f-lat').value.trim();
       var lng = row.querySelector('.f-lng').value.trim();
       var radius = row.querySelector('.f-radius').value.trim() || "80";
-      list.push({ id: id, name: name, lat: lat, lng: lng, radius: radius });
+      var entry = { id: id, name: name, lat: lat, lng: lng, radius: radius };
+      var existing = existingById[id];
+      if(existing && existing.icon) entry.icon = existing.icon;
+      list.push(entry);
     });
     return list;
+  }
+  var pendingIconCpId = null;
+  function openCpIconUpload(cpId){
+    pendingIconCpId = cpId;
+    var input = document.getElementById('cp-icon-input');
+    if(input){ input.value = ''; input.click(); }
+  }
+  function handleCpIconFile(file){
+    if(!file || !pendingIconCpId) return;
+    var cpId = pendingIconCpId;
+    pendingIconCpId = null;
+    syncDraftFromDOM();
+    toast("Processing icon…");
+    var reader = new FileReader();
+    reader.onload = function(e){
+      var img = new Image();
+      img.onload = function(){
+        // Small square crop so it drops neatly into a round ornament --
+        // cover-crop to a 240x240 square, matching the rider tree's bauble size.
+        var size = 240;
+        var scale = Math.max(size / img.width, size / img.height);
+        var sw = size / scale, sh = size / scale;
+        var sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
+        var canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        var dataUrl = null;
+        try{
+          canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        }catch(err){ dataUrl = null; }
+        if(dataUrl){
+          var row = draftCheckpoints.filter(function(c){ return c.id === cpId; })[0];
+          if(row) row.icon = dataUrl;
+        } else {
+          toast("Couldn't process that image — try a different photo.");
+        }
+        render();
+      };
+      img.onerror = function(){ toast("Couldn't read that image — try again."); };
+      img.src = e.target.result;
+    };
+    reader.onerror = function(){ toast("Couldn't read that image — try again."); };
+    reader.readAsDataURL(file);
   }
   // Sorts checkpoints by the number in a "CP3: ..." style name, so display
   // order always matches the ride's checkpoint numbering regardless of the
@@ -1139,6 +1319,12 @@
       return (
         '<div class="cp-row" data-id="'+c.id+'">'+
           '<button class="del" data-del="'+c.id+'" aria-label="Remove">✕</button>'+
+          '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">'+
+            (c.icon
+              ? '<img src="'+c.icon+'" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:1px solid var(--border);flex:none;">'
+              : '<div style="width:46px;height:46px;border-radius:50%;border:1px dashed var(--border);flex:none;"></div>')+
+            '<button type="button" class="btn btn-ghost btn-sm" data-icon-cp="'+c.id+'" style="width:auto;">'+(c.icon?'Change icon':'Upload icon')+'</button>'+
+          '</div>'+
           '<label>Checkpoint name</label>'+
           '<input type="text" class="f-name" placeholder="e.g. Kopi Khoo" value="'+escapeAttr(c.name)+'">'+
           '<div class="row">'+
@@ -1181,6 +1367,7 @@
         '</div>'+
       '</div>'+
       '<div id="cp-list">'+rowsHtml+'</div>'+
+      '<input type="file" accept="image/*" id="cp-icon-input" style="display:none;">'+
       '<button class="btn btn-ghost" id="btn-add-cp" style="margin-bottom:14px;">+ Add another checkpoint</button>'+
       '<div class="hint card" style="margin-bottom:14px;">'+
         '<b>Finding coordinates:</b> open Google Maps, long-press the exact spot, then tap the lat/lng numbers that pop up to copy them. Paste latitude and longitude into the two fields above. A radius of 60–100 m works well for a cafe or junction; use more (150–250 m) for a vague or open-air spot.'+
@@ -1210,6 +1397,17 @@
         removeDraftRow(btn.getAttribute('data-del'));
       };
     });
+
+    document.querySelectorAll('[data-icon-cp]').forEach(function(btn){
+      btn.onclick = function(){
+        syncDraftFromDOM();
+        openCpIconUpload(btn.getAttribute('data-icon-cp'));
+      };
+    });
+    var iconInput = document.getElementById('cp-icon-input');
+    if(iconInput) iconInput.onchange = function(){
+      if(iconInput.files && iconInput.files[0]) handleCpIconFile(iconInput.files[0]);
+    };
 
     var rwgpsFetchBtn = document.getElementById('btn-rwgps-fetch');
     if(rwgpsFetchBtn) rwgpsFetchBtn.onclick = function(){ syncDraftFromDOM(); rwgpsFetchAndImport(); };
@@ -1261,6 +1459,27 @@
     var allTs = cps.map(function(c){ return state.progress[c.id] ? state.progress[c.id].ts : null; }).filter(function(t){ return t != null; });
     var startTs = allTs.length ? Math.min.apply(null, allTs) : null;
     var finishEntry = finishId ? state.progress[finishId] : null;
+    var allDone = doneCount === cps.length;
+
+    // The reveal screen takes over the whole view the moment a checkpoint
+    // is earned -- render it alone and skip the rest of the ride markup
+    // underneath (it's restored once the reveal is dismissed).
+    if(state.revealCp){
+      var rcp = state.revealCp;
+      var ballInner = rcp.icon
+        ? '<img src="'+rcp.icon+'" alt="">'
+        : '<span class="x-ball-fallback">🚲</span>';
+      return (
+        '<div class="xmas">'+
+          '<div class="x-reveal">'+
+            '<div class="x-reveal-ball">'+ballInner+'</div>'+
+            '<div class="x-reveal-kicker">New sticker collected</div>'+
+            '<div class="x-reveal-name">'+escapeHtml(rcp.name)+'</div>'+
+            '<button class="x-btn x-btn-primary x-reveal-btn" id="btn-reveal-dismiss">Hang on my tree →</button>'+
+          '</div>'+
+        '</div>'
+      );
+    }
 
     var itemsHtml = cps.map(function(cp){
       var p = state.progress[cp.id];
@@ -1270,65 +1489,66 @@
         dist = haversine(state.lastPos.latitude, state.lastPos.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
       }
       var methodLabel = p ? (p.method==='manual' ? ' · manual' : p.method==='photo' ? ' · photo' : ' · auto') : '';
-      var thumb = (p && p.photo) ? '<img class="cp-thumb" src="'+p.photo+'" alt="">' : '';
-      var photoFallback = !p ? '<button class="cp-photo-btn" data-photo-cp="'+cp.id+'">📷 No GPS/signal? Check in with a photo instead</button>' : '';
-      var finishBadge = isFinish ? '<span class="finish-badge">🏁 FINISH</span>' : '';
-      var finishMeta = (isFinish && p && startTs != null) ? ('<div class="meta" style="color:var(--accent2);font-weight:700;">Total time: '+fmtDuration(p.ts - startTs)+'</div>') : '';
+      var thumb = cp.icon
+        ? '<img class="x-thumb" src="'+cp.icon+'" alt="">'
+        : '<div class="x-thumb-empty">'+(isFinish?'🏁':'📍')+'</div>';
+      var photoFallback = !p ? '<button class="x-photo-link" data-photo-cp="'+cp.id+'">📷 No GPS/signal? Check in with a photo instead</button>' : '';
+      var finishBadge = isFinish ? ' 🏁' : '';
+      var finishMeta = (isFinish && p && startTs != null) ? ('<div class="x-meta" style="color:var(--xr);font-weight:800;">Total time: '+fmtDuration(p.ts - startTs)+'</div>') : '';
       return (
-        '<div class="cp-item'+(p?' done':'')+(isFinish?' finish':'')+'" data-cp="'+cp.id+'">'+
+        '<div class="x-cp-card'+(p?' done':'')+'" data-cp="'+cp.id+'">'+
           thumb+
           '<div style="flex:1;min-width:0;">'+
-            '<div class="name">'+escapeHtml(cp.name)+' '+finishBadge+'</div>'+
-            '<div class="meta">'+
+            '<div class="x-name">'+escapeHtml(cp.name)+finishBadge+'</div>'+
+            '<div class="x-meta">'+
               (p ? ('Checked in at '+fmtTime(p.ts)+methodLabel) :
                    (dist!=null ? (fmtDist(dist)+' away · radius '+Math.round(cp.radius)+' m') : ('radius '+Math.round(cp.radius)+' m')))+
             '</div>'+
             finishMeta+
             photoFallback+
           '</div>'+
-          '<span class="status-pill '+(p?'pill-done':'pill-pending')+'">'+(p?'✓ DONE':'TAP IF HERE')+'</span>'+
+          '<span class="x-pill '+(p?'x-pill-done':'x-pill-pending')+'">'+(p?'✓ DONE':'TAP IF HERE')+'</span>'+
         '</div>'
       );
     }).join('');
 
-    var trackBanner =
-      '<div class="track-banner">'+
-        '<div style="display:flex;align-items:center;gap:9px;">'+
-          '<span class="dot'+(state.tracking?' live':'')+'"></span>'+
-          '<span style="font-size:13px;">'+(state.tracking ? 'Tracking location — keep this tab open' : 'Not tracking')+'</span>'+
-        '</div>'+
-        '<button class="btn btn-sm '+(state.tracking?'btn-secondary':'btn-primary')+'" id="btn-track-toggle">'+(state.tracking?'Stop':'Start Tracking')+'</button>'+
-      '</div>';
-
     var errHtml = state.lastErr ? ('<div class="hint" style="color:var(--warn);margin-bottom:10px;">⚠ '+escapeHtml(state.lastErr)+' — you can still tap a checkpoint manually when you arrive.</div>') : '';
-    var allDone = doneCount === cps.length;
-    var totalTimeLine = (allDone && finishEntry && startTs != null) ? ('<div style="font-size:13px;margin-top:4px;opacity:.9;">Total time: '+fmtDuration(finishEntry.ts - startTs)+'</div>') : '';
+    var totalTimeLine = (allDone && finishEntry && startTs != null) ? ('<div style="font-size:13px;margin-top:4px;">Total time: '+fmtDuration(finishEntry.ts - startTs)+'</div>') : '';
     var completeBanner = allDone ?
-      ('<div class="complete-banner">🎄 Tree complete — every checkpoint hung its ornament!'+totalTimeLine+
-        '<button class="btn btn-primary" id="btn-share-done" style="margin-top:10px;">📤 Send your proof now</button>'+
+      ('<div class="card" style="text-align:center;border-color:var(--xr);background:#fff8f7;font-weight:800;color:var(--xr);">🎄 Tree complete — every checkpoint hung its ornament!'+totalTimeLine+
+        '<button class="x-btn x-btn-primary" id="btn-share-done" style="margin-top:12px;">📤 Send your proof now</button>'+
       '</div>') : '';
 
+    var menuHtml = state.showMenu ? (
+      '<div class="x-menu">'+
+        '<button id="m-track">'+(state.tracking ? '⏸ Stop tracking' : '▶ Start tracking')+'</button>'+
+        '<button id="m-share">📤 Share my check-ins</button>'+
+        '<button id="m-route">'+(state.showRoute ? '🗺️ Hide my route' : '🗺️ View my route')+'</button>'+
+        '<button id="m-gpx">⬇️ Download route (GPX)</button>'+
+        '<button id="m-reset" style="color:var(--xr);">Reset check-ins</button>'+
+      '</div>'
+    ) : '';
+
     return (
-      '<div class="top-nav">'+
-        '<div><h1 id="ride-title-trigger" style="margin-bottom:0;user-select:none;-webkit-user-select:none;">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</h1></div>'+
-      '</div>'+
-      '<p class="sub">'+doneCount+' / '+cps.length+' checkpoints logged. Auto check-in fires when you\'re within range; tap a checkpoint any time to log it manually.</p>'+
-      renderTree()+
-      completeBanner+
-      trackBanner+
-      errHtml+
-      '<div id="cp-items">'+itemsHtml+'</div>'+
-      '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
-      '<button class="btn btn-secondary" id="btn-share" style="margin-top:4px;">Share my check-ins</button>'+
-      '<div class="row" style="margin-top:8px;">'+
-        '<button class="btn btn-ghost btn-sm" id="btn-toggle-route">'+(state.showRoute?'Hide my route':'🗺️ View my route')+'</button>'+
-        '<button class="btn btn-ghost btn-sm" id="btn-download-gpx">⬇️ Download route (GPX)</button>'+
-      '</div>'+
-      (state.showRoute ? ('<div class="card" style="margin-top:10px;">'+buildRouteSvg()+'<div class="hint" style="margin-top:6px;">'+(state.trail?state.trail.length:0)+' GPS points recorded this ride. Download the GPX to see it on a real map.</div></div>') : '')+
-      '<div class="row" style="margin-top:10px;">'+
-        '<button class="btn btn-ghost btn-sm" id="btn-reset">Reset check-ins</button>'+
-      '</div>'+
-      '<footer>Works offline once loaded · nothing leaves this phone except what you choose to share.</footer>'
+      '<div class="xmas">'+
+        '<div class="x-head">'+
+          '<div>'+
+            '<div class="x-brand">RSG</div>'+
+            '<div class="x-sub">Christmas</div>'+
+            '<div class="x-ride-title" id="ride-title-trigger">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</div>'+
+          '</div>'+
+          '<button class="x-burger" id="btn-burger" aria-label="Menu">☰</button>'+
+        '</div>'+
+        menuHtml+
+        renderTree()+
+        completeBanner+
+        (state.tracking ? '' : '<div class="hint" style="text-align:center;margin-bottom:10px;">Not tracking — tap ☰ to start, or just tap a checkpoint when you arrive.</div>')+
+        errHtml+
+        '<div class="x-list" id="cp-items">'+itemsHtml+'</div>'+
+        '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
+        (state.showRoute ? ('<div class="card" style="margin-top:10px;">'+buildRouteSvg()+'<div class="hint" style="margin-top:6px;">'+(state.trail?state.trail.length:0)+' GPS points recorded this ride. Download the GPX to see it on a real map.</div></div>') : '')+
+        '<footer>Works offline once loaded · nothing leaves this phone except what you choose to share.</footer>'+
+      '</div>'
     );
   }
 
@@ -1337,8 +1557,22 @@
   }
 
   function wireRideEvents(){
-    var trackBtn = document.getElementById('btn-track-toggle');
-    if(trackBtn) trackBtn.onclick = function(){ state.tracking ? stopTracking() : startTracking(); };
+    var revealBtn = document.getElementById('btn-reveal-dismiss');
+    if(revealBtn){ revealBtn.onclick = dismissReveal; return; } // reveal screen has no other controls
+
+    var burgerBtn = document.getElementById('btn-burger');
+    if(burgerBtn) burgerBtn.onclick = function(){ state.showMenu = !state.showMenu; render(); };
+
+    var mTrack = document.getElementById('m-track');
+    if(mTrack) mTrack.onclick = function(){ state.showMenu = false; state.tracking ? stopTracking() : startTracking(); render(); };
+    var mShare = document.getElementById('m-share');
+    if(mShare) mShare.onclick = function(){ state.showMenu = false; render(); shareResults(); };
+    var mRoute = document.getElementById('m-route');
+    if(mRoute) mRoute.onclick = function(){ state.showMenu = false; state.showRoute = !state.showRoute; render(); };
+    var mGpx = document.getElementById('m-gpx');
+    if(mGpx) mGpx.onclick = function(){ state.showMenu = false; render(); downloadGpx(); };
+    var mReset = document.getElementById('m-reset');
+    if(mReset) mReset.onclick = function(){ state.showMenu = false; resetProgress(); };
 
     document.querySelectorAll('[data-cp]').forEach(function(el){
       el.onclick = function(){
@@ -1368,20 +1602,8 @@
       if(photoInput.files && photoInput.files[0]) handlePhotoFile(photoInput.files[0]);
     };
 
-    var shareBtn = document.getElementById('btn-share');
-    if(shareBtn) shareBtn.onclick = shareResults;
-
     var shareDoneBtn = document.getElementById('btn-share-done');
     if(shareDoneBtn) shareDoneBtn.onclick = shareResults;
-
-    var resetBtn = document.getElementById('btn-reset');
-    if(resetBtn) resetBtn.onclick = resetProgress;
-
-    var toggleRouteBtn = document.getElementById('btn-toggle-route');
-    if(toggleRouteBtn) toggleRouteBtn.onclick = function(){ state.showRoute = !state.showRoute; render(); };
-
-    var gpxBtn = document.getElementById('btn-download-gpx');
-    if(gpxBtn) gpxBtn.onclick = downloadGpx;
 
     // The setup/edit screen is no longer a visible button on the rider
     // screen -- riders kept wandering into it by accident. It's reachable
