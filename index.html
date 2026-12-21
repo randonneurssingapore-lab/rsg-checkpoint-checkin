@@ -956,7 +956,19 @@
     var svgInner = TREE_SVG_INNER;
     TREE_BAUBLES.forEach(function(b){
       var cp = bySlot[b.n];
-      if(!cp) return; // a shorter route than 6 stops just leaves this bauble blank
+      if(!cp){
+        // No checkpoint claims this slot (a route that skipped this
+        // real-event stop) -- fill it with the club logo as a neutral
+        // placeholder instead of the bare glass ornament.
+        var emptySlotTag = '<g id="checkpoint-'+b.n+'-artwork" clip-path="url(#checkpoint-'+b.n+'-clip)"></g>';
+        var logoFilled =
+          '<g id="checkpoint-'+b.n+'-artwork" clip-path="url(#checkpoint-'+b.n+'-clip)">'+
+            '<circle cx="'+b.cx+'" cy="'+b.cy+'" r="'+b.r+'" fill="#fff"/>'+
+            '<image href="'+RSG_LOGO_DATA_URI+'" x="'+(b.cx-b.r)+'" y="'+(b.cy-b.r)+'" width="'+(b.r*2)+'" height="'+(b.r*2)+'" preserveAspectRatio="xMidYMid slice"/>'+
+          '</g>';
+        svgInner = svgInner.replace(emptySlotTag, logoFilled);
+        return;
+      }
       var earned = !!state.progress[cp.id];
       if(!earned) return; // template already has the blank "glass" bauble
       var emptyTag = '<g id="checkpoint-'+b.n+'-artwork" clip-path="url(#checkpoint-'+b.n+'-clip)"></g>';
