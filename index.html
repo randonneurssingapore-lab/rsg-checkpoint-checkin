@@ -1125,7 +1125,7 @@
       var treeAspect = treeImg.naturalHeight / treeImg.naturalWidth;
       var treeW = W - pad * 2;
       var treeH = treeW * treeAspect;
-      var headerH = 215, footerH = 250;
+      var headerH = 165, footerH = 165;
       var H = Math.round(headerH + treeH + footerH);
       var canvas = document.createElement('canvas');
       canvas.width = W; canvas.height = H;
@@ -1137,30 +1137,35 @@
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 
-      ctx.textAlign = 'center';
-      var logoSize = 96;
-      ctx.drawImage(logoImg, (W - logoSize) / 2, 34, logoSize, logoSize);
+      // Logo + event name side by side on one row, both ~20% bigger than
+      // the first pass.
+      var logoSize = 115, logoTextGap = 22;
+      var titleFont = '800 31px -apple-system, Helvetica, Arial, sans-serif';
+      ctx.font = titleFont;
+      var titleText = 'BOXING DAY BRM200KM';
+      var titleW = ctx.measureText(titleText).width;
+      var groupW = logoSize + logoTextGap + titleW;
+      var groupX = (W - groupW) / 2;
+      var rowCenterY = headerH / 2;
+      ctx.drawImage(logoImg, groupX, rowCenterY - logoSize / 2, logoSize, logoSize);
+      ctx.textAlign = 'left';
       ctx.fillStyle = '#333';
-      ctx.font = '800 26px -apple-system, Helvetica, Arial, sans-serif';
-      ctx.fillText('BOXING DAY BRM200KM', W / 2, 160);
+      ctx.font = titleFont;
+      ctx.fillText(titleText, groupX + logoSize + logoTextGap, rowCenterY + 11);
+      ctx.textAlign = 'center';
 
       ctx.drawImage(treeImg, pad, headerH, treeW, treeH);
 
-      var footerY = headerH + treeH + 45;
+      var footerY = headerH + treeH + 50;
       var totalLabel = rideTotalTimeLabel();
       ctx.fillStyle = '#c21d1d';
-      ctx.font = '800 36px -apple-system, Helvetica, Arial, sans-serif';
-      ctx.fillText('FINISHER' + (totalLabel ? ' (' + totalLabel + ')' : ''), W / 2, footerY + 40);
+      ctx.font = '800 43px -apple-system, Helvetica, Arial, sans-serif';
+      ctx.fillText('FINISHER' + (totalLabel ? ' (' + totalLabel + ')' : ''), W / 2, footerY + 48);
 
       var name = (getSyncName() || '').trim() || 'RSG Rider';
       ctx.fillStyle = '#222';
-      ctx.font = '700 32px -apple-system, Helvetica, Arial, sans-serif';
-      ctx.fillText(name, W / 2, footerY + 92);
-
-      var dateStr = new Date().toLocaleDateString('en-SG', {day:'numeric', month:'long', year:'numeric'});
-      ctx.fillStyle = '#666';
-      ctx.font = '400 21px -apple-system, Helvetica, Arial, sans-serif';
-      ctx.fillText('All 6 checkpoints · ' + dateStr, W / 2, footerY + 130);
+      ctx.font = '700 38px -apple-system, Helvetica, Arial, sans-serif';
+      ctx.fillText(name, W / 2, footerY + 108);
 
       return new Promise(function(resolve, reject){
         canvas.toBlob(function(blob){
