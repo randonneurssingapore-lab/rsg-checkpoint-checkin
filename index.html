@@ -941,9 +941,21 @@
     var doneCount = cps.filter(function(c){ return !!state.progress[c.id]; }).length;
     var allDone = doneCount === cps.length;
 
+    // Normally a checkpoint's bauble position is just its order in the
+    // list (1st checkpoint -> bauble 1, etc). A checkpoint can instead
+    // claim a specific bauble via an explicit `slot` (1-6), so a route
+    // that skips one of the real event's stops can still line its
+    // checkpoints up with the stop they actually correspond to, leaving
+    // the skipped one blank rather than bunching everything together.
+    var bySlot = {};
+    cps.forEach(function(c, i){
+      var slot = c.slot || (i + 1);
+      if(!bySlot[slot]) bySlot[slot] = c;
+    });
+
     var svgInner = TREE_SVG_INNER;
     TREE_BAUBLES.forEach(function(b){
-      var cp = cps[b.n - 1];
+      var cp = bySlot[b.n];
       if(!cp) return; // a shorter route than 6 stops just leaves this bauble blank
       var earned = !!state.progress[cp.id];
       if(!earned) return; // template already has the blank "glass" bauble
