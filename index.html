@@ -983,12 +983,11 @@
           '</g>';
       } else {
         // No supplied icon for this stop (the Finish bauble never gets
-        // one) -- a simple checkmark in the tree's own metal/gold
-        // gradients instead of leaving it looking broken.
+        // one) -- show the RSG club logo instead of a bare checkmark.
         filled =
           '<g id="checkpoint-'+b.n+'-artwork" clip-path="url(#checkpoint-'+b.n+'-clip)" class="'+popClass+'">'+
-            '<circle cx="'+b.cx+'" cy="'+b.cy+'" r="'+b.r+'" fill="url(#metal)"/>'+
-            '<path d="M'+(b.cx-b.r*0.42)+' '+b.cy+' L'+(b.cx-b.r*0.08)+' '+(b.cy+b.r*0.38)+' L'+(b.cx+b.r*0.46)+' '+(b.cy-b.r*0.4)+'" fill="none" stroke="url(#gold)" stroke-width="'+(b.r*0.22)+'" stroke-linecap="round" stroke-linejoin="round"/>'+
+            '<circle cx="'+b.cx+'" cy="'+b.cy+'" r="'+b.r+'" fill="#fff"/>'+
+            '<image href="'+RSG_LOGO_DATA_URI+'" x="'+(b.cx-b.r)+'" y="'+(b.cy-b.r)+'" width="'+(b.r*2)+'" height="'+(b.r*2)+'" preserveAspectRatio="xMidYMid slice"/>'+
           '</g>';
       }
       svgInner = svgInner.replace(emptyTag, filled);
