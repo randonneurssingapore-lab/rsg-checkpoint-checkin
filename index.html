@@ -247,6 +247,151 @@
     return null;
   }
 
+  // ---------- background sync to the official RSG anti-cheat system ----------
+  // Fully optional and additive: a config with no "eventKey" (any ad hoc or
+  // personal route) behaves exactly as before, purely offline. Only a config
+  // carrying an official eventKey (and per-checkpoint syncKey values) tries to
+  // phone home -- and even then, every local feature (the tree, the stickers,
+  // the guardrails above) keeps working with or without a signal or a
+  // successful sync. This app never talks to the Apps Script or its shared
+  // secret directly; it only ever calls RSG's own WordPress site, which holds
+  // that secret server-side (see WPCode snippet "RSG Checkpoint CORS API v1").
+  var RSG_SYNC_API_BASE = "https://randonneursg.com/wp-json/rsg/v1";
+  var LS_SYNC_TOKEN_PREFIX = "rsg_cp_sync_token_v1_";
+  var LS_SYNC_NAME_PREFIX = "rsg_cp_sync_name_v1_";
+  var LS_SYNC_EMAIL_PREFIX = "rsg_cp_sync_email_v1_";
+
+  function syncEnabled(){
+    return !!(state.config && state.config.eventKey);
+  }
+  function getSyncToken(){
+    if(!syncEnabled()) return null;
+    try{ return localStorage.getItem(LS_SYNC_TOKEN_PREFIX + state.config.eventKey) || null; }catch(e){ return null; }
+  }
+  function getSyncName(){
+    if(!syncEnabled()) return '';
+    try{ return localStorage.getItem(LS_SYNC_NAME_PREFIX + state.config.eventKey) || ''; }catch(e){ return ''; }
+  }
+  function getSyncEmail(){
+    if(!syncEnabled()) return '';
+    try{ return localStorage.getItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey) || ''; }catch(e){ return ''; }
+  }
+  function setSyncIdentity(token, name, email){
+    try{
+      localStorage.setItem(LS_SYNC_TOKEN_PREFIX + state.config.eventKey, token);
+      localStorage.setItem(LS_SYNC_NAME_PREFIX + state.config.eventKey, name || '');
+      localStorage.setItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey, email || '');
+    }catch(e){}
+  }
+  function clearSyncIdentity(){
+    try{
+      localStorage.removeItem(LS_SYNC_TOKEN_PREFIX + state.config.eventKey);
+      localStorage.removeItem(LS_SYNC_NAME_PREFIX + state.config.eventKey);
+    }catch(e){}
+  }
+  // identify() -- resolves an email to a signed rider token via the official
+  // WordPress REST relay. Never blocks or fails the rest of the app: a
+  // network error just leaves syncStatus as 'offline' to retry later, and a
+  // rider not found in the registration list is told plainly (their
+  // check-ins still work locally either way).
+  function identifyForSync(email){
+    if(!syncEnabled()) return;
+    state.syncStatus = 'identifying';
+    render(true);
+    fetch(RSG_SYNC_API_BASE + '/checkpoint-identify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, event_key: state.config.eventKey })
+    }).then(function(r){ return r.json(); }).then(function(data){
+      if(data && data.ok && data.token){
+        setSyncIdentity(data.token, data.rider_name || '', email);
+        state.syncStatus = 'identified';
+        trySyncPending();
+      } else {
+        state.syncStatus = 'not_found';
+      }
+      render(true);
+    }).catch(function(){
+      state.syncStatus = 'offline';
+      render(true);
+    });
+  }
+  // trySyncPending() -- pushes every local check-in that hasn't synced yet to
+  // the official system. Safe to call often: it's a no-op without a token,
+  // and each checkpoint is only re-sent until it comes back ok.
+  function trySyncPending(){
+    if(!syncEnabled()) return;
+    var token = getSyncToken();
+    if(!token) return;
+    var cps = state.config.checkpoints;
+    cps.forEach(function(cp){
+      var entry = state.progress[cp.id];
+      if(!entry || entry.synced || !cp.syncKey) return;
+      fetch(RSG_SYNC_API_BASE + '/checkpoint-tap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_key: state.config.eventKey,
+          checkpoint_key: cp.syncKey,
+          token: token,
+          lat: state.lastPos ? state.lastPos.latitude : null,
+          lng: state.lastPos ? state.lastPos.longitude : null
+        })
+      }).then(function(r){ return r.json(); }).then(function(data){
+        if(data && data.ok){
+          entry.synced = true;
+          saveProgress();
+          render(true);
+        } else if(data && data.error === 'bad_token'){
+          // the signed token no longer matches (e.g. site secret rotated) --
+          // the rider needs to re-identify; don't keep retrying blindly.
+          clearSyncIdentity();
+          state.syncStatus = 'idle';
+          render(true);
+        }
+        // any other non-ok (not_configured, offline, etc.) is left unsynced
+        // and simply retried on the next trigger.
+      }).catch(function(){ /* no signal right now -- retried automatically later */ });
+    });
+  }
+
+  // ---------- live position ping ("dotwatcher" map) ----------
+  // Honest limit, worth keeping in mind reading this code: this only ever
+  // fires from onPosition(), which only runs while state.tracking is true --
+  // i.e. the app is open in the foreground with the screen on and watching
+  // GPS. A locked phone or a backgrounded browser tab gets NO pings; there is
+  // no reliable way for a plain web PWA (especially on iOS Safari) to keep
+  // reporting a rider's position once it's backgrounded or the screen is
+  // off. This is a best-effort "roughly where riders are, when their screen
+  // happens to be on" view, not continuous live tracking like a dedicated
+  // GPS tracker. It opts a rider in only once they've identified themselves
+  // (entered their registration email), and only sends a position, never
+  // anything else from the phone.
+  var PING_MIN_INTERVAL_MS = 60000; // don't hammer the server every GPS tick
+  var lastPingAt = 0;
+  function maybeSendLivePing(coords){
+    if(!syncEnabled()) return;
+    var token = getSyncToken();
+    if(!token) return;
+    var now = Date.now();
+    if(now - lastPingAt < PING_MIN_INTERVAL_MS) return;
+    lastPingAt = now;
+    var cps = state.config.checkpoints;
+    var doneCps = cps.filter(function(c){ return !!state.progress[c.id]; });
+    var lastDone = doneCps.length ? doneCps[doneCps.length - 1] : null;
+    fetch(RSG_SYNC_API_BASE + '/ping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_key: state.config.eventKey,
+        token: token,
+        lat: coords.latitude,
+        lng: coords.longitude,
+        last_checkpoint: lastDone ? lastDone.name : ''
+      })
+    }).catch(function(){ /* no signal -- just skip this ping, next GPS tick tries again */ });
+  }
+
   // ---------- helpers ----------
   function b64encode(str){
     return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -456,6 +601,10 @@
     state.verified = {};
     loadTrail();
     verifyAllProgress(); // async -- fills in state.verified and re-renders when done
+    if(syncEnabled()){
+      state.syncStatus = getSyncToken() ? 'identified' : 'idle';
+      trySyncPending();
+    }
   }
   function saveProgress(){
     if(!state.config) return false;
@@ -604,6 +753,7 @@
         markCheckedIn(cp, 'auto');
       }
     }
+    maybeSendLivePing(pos.coords);
     render(true);
   }
   function onPosError(err){
@@ -631,6 +781,7 @@
       saved = saveProgress();
       photoDropped = true;
     }
+    trySyncPending(); // push this check-in to the official system right away if we can
     // Signing is async (Web Crypto); the check-in and reveal screen don't
     // wait on it. Once it resolves, it's folded into the saved entry and a
     // quiet re-render updates the "verified" state used by renderRide().
@@ -1560,6 +1711,44 @@
     draftCheckpoints = readDraftFromDOM();
   }
 
+  // Small, unobtrusive status strip for syncing to the official RSG
+  // anti-cheat system -- only appears at all when this config carries an
+  // eventKey. Never blocks the tree/sticker game underneath it.
+  function renderSyncBanner(){
+    if(!syncEnabled()) return '';
+    var token = getSyncToken();
+    if(token){
+      var name = getSyncName();
+      var cps = state.config.checkpoints;
+      var pending = cps.filter(function(c){ var p = state.progress[c.id]; return p && c.syncKey && !p.synced; }).length;
+      var line = pending > 0
+        ? ('⏳ Syncing to RSG\u2026 ' + pending + ' check-in' + (pending===1?'':'s') + ' waiting for signal')
+        : ('✓ Syncing to RSG' + (name ? (' as ' + escapeHtml(name)) : ''));
+      return '<div class="hint" style="text-align:center;margin-bottom:8px;">'+line+'</div>';
+    }
+    if(state.syncStatus === 'not_found'){
+      return (
+        '<div class="hint" style="text-align:center;margin-bottom:8px;color:var(--xr);">'+
+          '⚠ That email isn\u2019t in the RSG registration list for this ride — check-ins stay on this phone only. '+
+          '<a href="#" id="sync-retry-link" style="color:var(--xr);font-weight:700;">Try another email</a>'+
+        '</div>'
+      );
+    }
+    if(state.syncStatus === 'identifying'){
+      return '<div class="hint" style="text-align:center;margin-bottom:8px;">Checking your email against RSG\u2019s registration list\u2026</div>';
+    }
+    // idle / offline -- show the one-line identify form
+    return (
+      '<div class="card" style="margin-bottom:10px;padding:10px;">'+
+        '<div class="hint" style="margin-bottom:6px;">Enter the email you registered with to sync your check-ins with RSG\u2019s official system (optional — the app still works fully without this):</div>'+
+        '<div style="display:flex;gap:6px;">'+
+          '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" style="flex:1;min-width:0;padding:8px;border:1px solid #ddd;border-radius:8px;">'+
+          '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:auto;padding:0 14px;">Sync</button>'+
+        '</div>'+
+      '</div>'
+    );
+  }
+
   function renderRide(){
     var cfg = state.config;
     var cps = cfg.checkpoints;
@@ -1668,12 +1857,13 @@
         menuHtml+
         renderTree()+
         completeBanner+
+        renderSyncBanner()+
         (state.tracking ? '' : '<div class="hint" style="text-align:center;margin-bottom:10px;">Not tracking — tap ☰ to start, or just tap a checkpoint when you arrive.</div>')+
         errHtml+
         '<div class="x-list" id="cp-items">'+itemsHtml+'</div>'+
         '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
         (state.showRoute ? ('<div class="card" style="margin-top:10px;">'+buildRouteSvg()+'<div class="hint" style="margin-top:6px;">'+(state.trail?state.trail.length:0)+' GPS points recorded this ride. Download the GPX to see it on a real map.</div></div>') : '')+
-        '<footer>Works offline once loaded · nothing leaves this phone except what you choose to share.</footer>'+
+        '<footer>Works offline once loaded · '+(syncEnabled() ? 'check-ins sync to RSG\u2019s official system when you have signal' : 'nothing leaves this phone except what you choose to share')+'.</footer>'+
       '</div>'
     );
   }
@@ -1699,6 +1889,25 @@
     if(mGpx) mGpx.onclick = function(){ state.showMenu = false; render(); downloadGpx(); };
     var mReset = document.getElementById('m-reset');
     if(mReset) mReset.onclick = function(){ state.showMenu = false; resetProgress(); };
+
+    var syncSubmit = document.getElementById('sync-email-submit');
+    var syncInput = document.getElementById('sync-email-input');
+    if(syncSubmit && syncInput){
+      syncSubmit.onclick = function(){
+        var email = (syncInput.value || '').trim();
+        if(!email){ toast("Enter the email you registered with."); return; }
+        identifyForSync(email);
+      };
+      syncInput.onkeydown = function(e){
+        if(e.key === 'Enter'){ syncSubmit.click(); }
+      };
+    }
+    var syncRetry = document.getElementById('sync-retry-link');
+    if(syncRetry) syncRetry.onclick = function(e){
+      e.preventDefault();
+      state.syncStatus = 'idle';
+      render();
+    };
 
     document.querySelectorAll('[data-cp]').forEach(function(el){
       el.onclick = function(){
@@ -1767,6 +1976,13 @@
       titleEl.addEventListener('mouseleave', cancelPress);
     }
   }
+
+  // Background sync retriggers: the moment the phone regains signal, and
+  // every 30s in the background as a catch-all for a flaky connection that
+  // never fires a clean "online" event. Both are no-ops via syncEnabled()
+  // when this config has no official eventKey.
+  window.addEventListener('online', function(){ trySyncPending(); });
+  setInterval(function(){ trySyncPending(); }, 30000);
 
   registerServiceWorker();
   init();
