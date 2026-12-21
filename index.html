@@ -175,6 +175,78 @@
   var LS_TRAIL_PREFIX = "rsg_cp_trail_v1_";
   var LS_PROXY_URL = "rsg_rwgps_proxy_url_v1";
 
+  // ---------- anti-cheat guardrails ----------
+  // This app is fully offline/local-storage: nothing here can be made
+  // cryptographically tamper-proof against someone determined (editing
+  // localStorage via DevTools, or spoofing GPS with another app). These are
+  // best-effort deterrents that catch casual/opportunistic cheating and make
+  // tampering visible rather than silently accepted -- not a guarantee.
+  var MAX_AUTO_ACCURACY_M = 50;       // ignore GPS fixes worse than this for auto check-in
+  var MANUAL_MIN_ACCURACY_M = 100;    // require at least this good a fix before accepting a manual tap
+  var MAX_PLAUSIBLE_SPEED_KMH = 35;   // flag (don't block) a jump between checkpoints faster than this
+  // Visible in page source to anyone who looks -- like the rest of this
+  // client-side app, this raises the bar against a casual localStorage edit,
+  // it doesn't stop someone who reads the code and recomputes a valid sig.
+  var INTEGRITY_SALT = "rsg-brm200-boxing-day-2026-k7q2";
+
+  function signEntry(cpId, entry){
+    var msg = cpId + '|' + entry.ts + '|' + entry.method + '|' + INTEGRITY_SALT;
+    if(!(window.crypto && window.crypto.subtle)){
+      return Promise.resolve(null); // very old browser -- skip signing rather than crash
+    }
+    return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(msg)).then(function(buf){
+      return Array.prototype.map.call(new Uint8Array(buf), function(b){
+        return b.toString(16).padStart(2, '0');
+      }).join('').slice(0, 24);
+    }).catch(function(){ return null; });
+  }
+  function verifyEntry(cpId, entry){
+    if(!entry) return Promise.resolve(true);
+    if(!entry.sig) return Promise.resolve(false); // no signature at all (older entry, or stripped by hand)
+    return signEntry(cpId, entry).then(function(sig){ return sig != null && sig === entry.sig; });
+  }
+  function verifyAllProgress(){
+    var cps = (state.config && state.config.checkpoints) || [];
+    var checks = cps.map(function(cp){
+      var entry = state.progress[cp.id];
+      if(!entry) return Promise.resolve([cp.id, true]);
+      return verifyEntry(cp.id, entry).then(function(ok){ return [cp.id, ok]; });
+    });
+    return Promise.all(checks).then(function(results){
+      var flags = {};
+      results.forEach(function(r){ flags[r[0]] = r[1]; }); // true = verified, false = tampered
+      state.verified = flags;
+      render(true);
+    });
+  }
+  function isUnlocked(cps, i){
+    for(var k = 0; k < i; k++){
+      if(!state.progress[cps[k].id]) return false;
+    }
+    return true;
+  }
+  function checkpointIndex(cps, id){
+    for(var i = 0; i < cps.length; i++){
+      if(cps[i].id === id) return i;
+    }
+    return -1;
+  }
+  // Flags (doesn't block) an implausibly fast jump from the previous
+  // checkpoint -- e.g. being driven between controls. Returns a short reason
+  // string, or null if there's nothing to flag.
+  function speedFlag(cps, i, ts){
+    if(i <= 0) return null;
+    var prev = cps[i - 1];
+    var prevEntry = state.progress[prev.id];
+    if(!prevEntry) return null;
+    var distM = haversine(parseFloat(prev.lat), parseFloat(prev.lng), parseFloat(cps[i].lat), parseFloat(cps[i].lng));
+    var dtH = (ts - prevEntry.ts) / 3600000;
+    if(dtH <= 0) return 'checked in before the previous checkpoint\u2019s time';
+    var kmh = (distM / 1000) / dtH;
+    if(kmh > MAX_PLAUSIBLE_SPEED_KMH) return '\u2248' + Math.round(kmh) + ' km/h average from the previous checkpoint';
+    return null;
+  }
+
   // ---------- helpers ----------
   function b64encode(str){
     return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -381,7 +453,9 @@
       var raw = localStorage.getItem(LS_PROGRESS_PREFIX + configHash(state.config));
       state.progress = raw ? JSON.parse(raw) : {};
     }catch(e){ state.progress = {}; }
+    state.verified = {};
     loadTrail();
+    verifyAllProgress(); // async -- fills in state.verified and re-renders when done
   }
   function saveProgress(){
     if(!state.config) return false;
@@ -516,12 +590,15 @@
   }
   function onPosition(pos){
     state.lastPos = pos.coords;
+    state.lastAccuracy = pos.coords.accuracy;
     state.lastErr = null;
     recordTrailPoint(pos.coords);
     var cps = state.config.checkpoints;
     for(var i=0;i<cps.length;i++){
       var cp = cps[i];
       if(state.progress[cp.id]) continue;
+      if(!isUnlocked(cps, i)) continue; // earlier checkpoints must be done first
+      if(pos.coords.accuracy != null && pos.coords.accuracy > MAX_AUTO_ACCURACY_M) continue; // fix too imprecise to trust
       var d = haversine(pos.coords.latitude, pos.coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
       if(d <= (parseFloat(cp.radius) || 80)){
         markCheckedIn(cp, 'auto');
@@ -534,8 +611,16 @@
     render(true);
   }
   function markCheckedIn(cp, method, extra){
+    var cps = state.config.checkpoints;
+    var cpIdx = checkpointIndex(cps, cp.id);
+    if(!isUnlocked(cps, cpIdx)){
+      toast("Check in at the earlier checkpoints first.");
+      return;
+    }
     var entry = { ts: Date.now(), method: method };
     if(extra){ for(var k in extra){ if(extra.hasOwnProperty(k)) entry[k] = extra[k]; } }
+    var flag = speedFlag(cps, cpIdx, entry.ts);
+    if(flag) entry.flag = flag;
     state.progress[cp.id] = entry;
     var saved = saveProgress();
     var photoDropped = false;
@@ -546,6 +631,18 @@
       saved = saveProgress();
       photoDropped = true;
     }
+    // Signing is async (Web Crypto); the check-in and reveal screen don't
+    // wait on it. Once it resolves, it's folded into the saved entry and a
+    // quiet re-render updates the "verified" state used by renderRide().
+    signEntry(cp.id, entry).then(function(sig){
+      if(!sig) return;
+      entry.sig = sig;
+      state.progress[cp.id] = entry;
+      saveProgress();
+      if(!state.verified) state.verified = {};
+      state.verified[cp.id] = true;
+      render(true);
+    });
     vibrate(method === 'auto' ? [60,60,60,60,160] : [40]);
     beep();
     state.justEarnedId = cp.id;
@@ -581,12 +678,23 @@
   // while even though it needs no signal at all, just a clear sky view.
   var MANUAL_CHECKIN_TOLERANCE = 2;
   function attemptManualCheckIn(cp, btnEl){
+    var cps = state.config.checkpoints;
+    if(!isUnlocked(cps, checkpointIndex(cps, cp.id))){
+      toast("Check in at the earlier checkpoints first.");
+      return;
+    }
     if(btnEl) { btnEl.style.opacity = '0.6'; }
     toast("Checking your location — this can take longer with no signal…");
     var done = function(){ if(btnEl) btnEl.style.opacity = ''; };
     var verify = function(pos){
       done();
       state.lastPos = pos.coords;
+      state.lastAccuracy = pos.coords.accuracy;
+      if(pos.coords.accuracy != null && pos.coords.accuracy > MANUAL_MIN_ACCURACY_M){
+        toast("GPS fix too rough (\u00b1" + Math.round(pos.coords.accuracy) + "m) — move to open sky and try again, or use the photo option below.");
+        render(true);
+        return;
+      }
       var dist = haversine(pos.coords.latitude, pos.coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
       var limit = (parseFloat(cp.radius) || 80) * MANUAL_CHECKIN_TOLERANCE;
       if(dist <= limit){
@@ -618,6 +726,11 @@
   // don't blow past localStorage's quota.
   var pendingPhotoCp = null;
   function openPhotoCheckIn(cp){
+    var cps = state.config.checkpoints;
+    if(!isUnlocked(cps, checkpointIndex(cps, cp.id))){
+      toast("Check in at the earlier checkpoints first.");
+      return;
+    }
     pendingPhotoCp = cp;
     var input = document.getElementById('cp-photo-input');
     if(input){ input.value = ''; input.click(); }
@@ -1481,33 +1594,46 @@
       );
     }
 
-    var itemsHtml = cps.map(function(cp){
+    var itemsHtml = cps.map(function(cp, cpIdx){
       var p = state.progress[cp.id];
       var isFinish = cp.id === finishId;
+      var locked = !p && !isUnlocked(cps, cpIdx);
       var dist = null;
-      if(state.lastPos && !p){
+      if(state.lastPos && !p && !locked){
         dist = haversine(state.lastPos.latitude, state.lastPos.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
       }
       var methodLabel = p ? (p.method==='manual' ? ' · manual' : p.method==='photo' ? ' · photo' : ' · auto') : '';
       var thumb = cp.icon
         ? '<img class="x-thumb" src="'+cp.icon+'" alt="">'
         : '<div class="x-thumb-empty">'+(isFinish?'🏁':'📍')+'</div>';
-      var photoFallback = !p ? '<button class="x-photo-link" data-photo-cp="'+cp.id+'">📷 No GPS/signal? Check in with a photo instead</button>' : '';
+      var photoFallback = (!p && !locked) ? '<button class="x-photo-link" data-photo-cp="'+cp.id+'">📷 No GPS/signal? Check in with a photo instead</button>' : '';
       var finishBadge = isFinish ? ' 🏁' : '';
       var finishMeta = (isFinish && p && startTs != null) ? ('<div class="x-meta" style="color:var(--xr);font-weight:800;">Total time: '+fmtDuration(p.ts - startTs)+'</div>') : '';
+      // Best-effort tamper/implausibility badges -- these flag for review,
+      // they don't erase or block anything already checked in.
+      var tampered = p && state.verified && state.verified[cp.id] === false;
+      var warnMeta = '';
+      if(p && tampered){
+        warnMeta = '<div class="x-meta" style="color:#b8460e;font-weight:700;">⚠ unverified — this entry doesn\u2019t match its saved signature</div>';
+      } else if(p && p.flag){
+        warnMeta = '<div class="x-meta" style="color:#b8460e;font-weight:700;">⚠ flagged — '+escapeHtml(p.flag)+'</div>';
+      }
+      var lockedMeta = locked ? ('Check in at "'+escapeHtml(cps[cpIdx-1].name)+'" first') : '';
       return (
-        '<div class="x-cp-card'+(p?' done':'')+'" data-cp="'+cp.id+'">'+
+        '<div class="x-cp-card'+(p?' done':'')+(locked?' locked':'')+'" data-cp="'+cp.id+'" data-locked="'+(locked?'1':'0')+'" style="'+(locked?'opacity:.55;':'')+'">'+
           thumb+
           '<div style="flex:1;min-width:0;">'+
-            '<div class="x-name">'+escapeHtml(cp.name)+finishBadge+'</div>'+
+            '<div class="x-name">'+(locked?'🔒 ':'')+escapeHtml(cp.name)+finishBadge+'</div>'+
             '<div class="x-meta">'+
               (p ? ('Checked in at '+fmtTime(p.ts)+methodLabel) :
+                   locked ? lockedMeta :
                    (dist!=null ? (fmtDist(dist)+' away · radius '+Math.round(cp.radius)+' m') : ('radius '+Math.round(cp.radius)+' m')))+
             '</div>'+
             finishMeta+
+            warnMeta+
             photoFallback+
           '</div>'+
-          '<span class="x-pill '+(p?'x-pill-done':'x-pill-pending')+'">'+(p?'✓ DONE':'TAP IF HERE')+'</span>'+
+          '<span class="x-pill '+(p?'x-pill-done':'x-pill-pending')+'">'+(p?'✓ DONE':locked?'LOCKED':'TAP IF HERE')+'</span>'+
         '</div>'
       );
     }).join('');
