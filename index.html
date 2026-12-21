@@ -128,7 +128,7 @@
   .bauble-new{transform-box:fill-box;transform-origin:50% 50%;animation:xOrnPop .5s cubic-bezier(.34,1.56,.64,1) both;}
 
   .x-progress{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 18px;}
-  .x-progress-count{font-size:30px;font-weight:900;color:var(--xr);line-height:1;}
+  .x-progress-count{font-size:30px;font-weight:900;color:var(--xr);line-height:1;text-align:center;}
   .x-progress-count small{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--xtext);display:block;margin-top:4px;}
   .x-stepper{display:flex;align-items:center;gap:7px;}
   .x-stepper .seg{width:20px;height:2px;background:var(--xline);}
@@ -1009,7 +1009,7 @@
     return (
       '<div class="x-tree-wrap">'+svg+'</div>'+
       '<div class="x-progress">'+
-        '<div class="x-progress-count">'+doneCount+' / '+cps.length+'<small>CHECKPOINTS COLLECTED</small></div>'+
+        '<div class="x-progress-count">'+doneCount+' / '+cps.length+'<small>CHECKPOINTS REACHED</small></div>'+
         '<div class="x-stepper">'+dotsHtml+'</div>'+
       '</div>'
     );
