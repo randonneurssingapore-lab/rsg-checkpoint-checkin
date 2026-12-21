@@ -771,8 +771,8 @@
     }
     var entry = { ts: Date.now(), method: method };
     if(extra){ for(var k in extra){ if(extra.hasOwnProperty(k)) entry[k] = extra[k]; } }
-    var flag = speedFlag(cps, cpIdx, entry.ts);
-    if(flag) entry.flag = flag;
+    var speedFl = speedFlag(cps, cpIdx, entry.ts);
+    if(speedFl) entry.flag = entry.flag ? (entry.flag + '; ' + speedFl) : speedFl;
     state.progress[cp.id] = entry;
     var saved = saveProgress();
     var photoDropped = false;
@@ -908,13 +908,49 @@
           canvas.getContext('2d').drawImage(img, 0, 0, w, h);
           dataUrl = canvas.toDataURL('image/jpeg', 0.6);
         }catch(err){ dataUrl = null; }
-        markCheckedIn(cp, 'photo', dataUrl ? { photo: dataUrl } : {});
+        finishPhotoCheckIn(cp, dataUrl);
       };
       img.onerror = function(){ toast("Couldn't read that photo — try again."); };
       img.src = e.target.result;
     };
     reader.onerror = function(){ toast("Couldn't read that photo — try again."); };
     reader.readAsDataURL(file);
+  }
+
+  // The photo path exists for a genuine no-GPS/no-signal moment, so it must
+  // never BLOCK on location -- but with no check at all, it was also the
+  // easiest way to fake any check-in from anywhere (any photo of anything
+  // counts). Grab a quick, best-effort location fix alongside the photo: if
+  // one comes back and it's clearly nowhere near the checkpoint, flag the
+  // entry for review rather than silently accepting it. No fix within the
+  // short timeout (true no-signal case) -> proceed with the benefit of the
+  // doubt, same as the fallback's own "no GPS/signal" framing promises.
+  var PHOTO_CHECKIN_FLAG_MULTIPLE = 5; // flag once this many checkpoint-radii away
+  function finishPhotoCheckIn(cp, dataUrl){
+    var extra = dataUrl ? { photo: dataUrl } : {};
+    if(!navigator.geolocation){
+      markCheckedIn(cp, 'photo', extra);
+      return;
+    }
+    var settled = false;
+    var proceed = function(pos){
+      if(settled) return;
+      settled = true;
+      if(pos && pos.coords){
+        var dist = haversine(pos.coords.latitude, pos.coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
+        var limit = (parseFloat(cp.radius) || 80) * PHOTO_CHECKIN_FLAG_MULTIPLE;
+        extra.photoDist = Math.round(dist);
+        if(dist > limit){
+          extra.flag = fmtDist(dist) + " from " + cp.name + " at photo check-in";
+        }
+      }
+      markCheckedIn(cp, 'photo', extra);
+    };
+    navigator.geolocation.getCurrentPosition(proceed, function(){ proceed(null); }, {
+      enableHighAccuracy: true,
+      maximumAge: 15000,
+      timeout: 8000
+    });
   }
 
   // ---------- Christmas tree / sticker game ----------
