@@ -1080,6 +1080,117 @@
     }
   }
 
+  // ---------- finisher certificate ("sticker") ----------
+  // A shareable, keepsake PNG built entirely on the rider's own phone: it
+  // draws their *own* completed tree (same SVG, same baubles they actually
+  // earned) straight off the live DOM, then stamps a FINISHER ribbon, their
+  // name (if they've synced one) and their total time underneath. No server
+  // round-trip, no new asset to design -- the tree graphic IS the sticker.
+  function rideTotalTimeLabel(){
+    var cps = state.config.checkpoints || [];
+    var finishId = cps.length ? cps[cps.length - 1].id : null;
+    var allTs = cps.map(function(c){ return state.progress[c.id] ? state.progress[c.id].ts : null; }).filter(function(t){ return t != null; });
+    var startTs = allTs.length ? Math.min.apply(null, allTs) : null;
+    var finishEntry = finishId ? state.progress[finishId] : null;
+    return (finishEntry && startTs != null) ? fmtDuration(finishEntry.ts - startTs) : null;
+  }
+  function buildCertificateBlob(){
+    return new Promise(function(resolve, reject){
+      var svgEl = document.querySelector('.x-tree-svg');
+      if(!svgEl){ reject(new Error('no tree to draw')); return; }
+      var svgStr = new XMLSerializer().serializeToString(svgEl);
+      var svgBlob = new Blob([svgStr], {type:'image/svg+xml;charset=utf-8'});
+      var url = URL.createObjectURL(svgBlob);
+      var img = new Image();
+      img.onload = function(){
+        try{
+          var W = 1000, pad = 70;
+          var treeAspect = img.naturalHeight / img.naturalWidth;
+          var treeW = W - pad * 2;
+          var treeH = treeW * treeAspect;
+          var headerH = 170, footerH = 250;
+          var H = Math.round(headerH + treeH + footerH);
+          var canvas = document.createElement('canvas');
+          canvas.width = W; canvas.height = H;
+          var ctx = canvas.getContext('2d');
+
+          var bg = ctx.createLinearGradient(0, 0, 0, H);
+          bg.addColorStop(0, '#fff8f3');
+          bg.addColorStop(1, '#ffffff');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, W, H);
+
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#c21d1d';
+          ctx.font = '800 50px -apple-system, Helvetica, Arial, sans-serif';
+          ctx.fillText('RSG CHRISTMAS', W / 2, 78);
+          ctx.fillStyle = '#333';
+          ctx.font = '700 24px -apple-system, Helvetica, Arial, sans-serif';
+          ctx.fillText(String(state.config.title || 'Checkpoint Challenge').toUpperCase(), W / 2, 116);
+
+          ctx.drawImage(img, pad, headerH, treeW, treeH);
+
+          var footerY = headerH + treeH + 55;
+          ctx.save();
+          ctx.translate(W / 2, footerY + 55);
+          ctx.rotate(-0.06);
+          ctx.strokeStyle = '#c21d1d';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 190, 68, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#c21d1d';
+          ctx.font = '800 38px -apple-system, Helvetica, Arial, sans-serif';
+          ctx.fillText('FINISHER', 0, 13);
+          ctx.restore();
+
+          var name = (getSyncName() || '').trim() || 'RSG Rider';
+          ctx.fillStyle = '#222';
+          ctx.font = '700 32px -apple-system, Helvetica, Arial, sans-serif';
+          ctx.fillText(name, W / 2, footerY + 145);
+
+          var totalLabel = rideTotalTimeLabel();
+          var dateStr = new Date().toLocaleDateString('en-SG', {day:'numeric', month:'long', year:'numeric'});
+          var sub = totalLabel ? ('All 6 checkpoints · ' + totalLabel + ' · ' + dateStr) : ('All 6 checkpoints · ' + dateStr);
+          ctx.fillStyle = '#666';
+          ctx.font = '400 21px -apple-system, Helvetica, Arial, sans-serif';
+          ctx.fillText(sub, W / 2, footerY + 180);
+
+          URL.revokeObjectURL(url);
+          canvas.toBlob(function(blob){
+            if(blob) resolve(blob); else reject(new Error('toBlob failed'));
+          }, 'image/png', 0.95);
+        }catch(err){
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error('tree image failed to load')); };
+      img.src = url;
+    });
+  }
+  function saveCertificate(){
+    buildCertificateBlob().then(function(blob){
+      var fileName = (state.config.eventKey || 'rsg-finisher') + '.png';
+      var file;
+      try{ file = new File([blob], fileName, {type:'image/png'}); }catch(e){ file = null; }
+      if(file && navigator.canShare && navigator.canShare({files:[file]})){
+        navigator.share({files:[file], title: 'RSG Finisher', text: '🎄🚲 Finished the ' + (state.config.title || 'ride') + '!'}).catch(function(){});
+        return;
+      }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+      toast('Saved — check your downloads/photos.');
+    }).catch(function(){
+      toast("Couldn't build the sticker — try again in a moment.");
+    });
+  }
+
   // ---------- route export (GPX) ----------
   // A real, standard route file -- opens in RideWithGPS, Strava, Garmin
   // Connect, Google Earth, whatever the organizer already uses to look at
@@ -1758,6 +1869,7 @@
     var completeBanner = allDone ?
       ('<div class="card" style="text-align:center;border-color:var(--xr);background:#fff8f7;font-weight:800;color:var(--xr);">🎄 Tree complete — every checkpoint hung its ornament!'+totalTimeLine+
         '<button class="x-btn x-btn-primary" id="btn-share-done" style="margin-top:12px;">📤 Send your proof now</button>'+
+        '<button class="x-btn x-btn-outline" id="btn-cert-done" style="margin-top:8px;">🏅 Save your finisher sticker</button>'+
       '</div>') : '';
 
     var menuHtml = state.showMenu ? (
@@ -1865,6 +1977,8 @@
 
     var shareDoneBtn = document.getElementById('btn-share-done');
     if(shareDoneBtn) shareDoneBtn.onclick = shareResults;
+    var certDoneBtn = document.getElementById('btn-cert-done');
+    if(certDoneBtn) certDoneBtn.onclick = saveCertificate;
 
     // The setup/edit screen is no longer a visible button on the rider
     // screen -- riders kept wandering into it by accident. It's reachable
