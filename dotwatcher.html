@@ -19,12 +19,17 @@
   header .status{font-size:12px;color:var(--muted);text-align:right;}
   .body{flex:1;display:flex;min-height:0;}
   #map{flex:1;min-width:0;background:#0b0f18;}
-  .panel{width:280px;flex:none;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;}
+  .panel{width:300px;flex:none;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;}
   .panel .count{padding:12px 14px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line);}
+  .section-title{padding:10px 14px 4px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);}
   .rider{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;}
   .rider .name{font-weight:700;}
   .rider .meta{color:var(--muted);margin-top:2px;}
   .rider .stale{color:var(--warn);}
+  .finisher{padding:8px 14px;border-bottom:1px solid var(--line);font-size:13px;display:flex;justify-content:space-between;gap:10px;align-items:baseline;}
+  .finisher .pos{color:var(--muted);width:20px;flex:none;}
+  .finisher .name{font-weight:700;flex:1;}
+  .finisher .elapsed{color:var(--ok);font-variant-numeric:tabular-nums;font-weight:700;}
   .empty{padding:20px 14px;color:var(--muted);font-size:13px;line-height:1.5;}
   footer{padding:8px 14px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);}
   @media (max-width: 640px){
@@ -46,6 +51,10 @@
   <div class="body">
     <div id="map"></div>
     <div class="panel">
+      <div class="section-title">Finishers</div>
+      <div class="count" id="finisher-count">—</div>
+      <div id="finisher-list"></div>
+      <div class="section-title">On course</div>
       <div class="count" id="rider-count">—</div>
       <div id="rider-list"></div>
     </div>
@@ -54,7 +63,8 @@
     Best-effort only: a rider only shows up here if they opted in by entering their
     registration email in the checkpoint app, and only while that app is open on
     their phone with the screen on — a locked phone or closed app reports nothing.
-    This is not continuous live tracking, and positions can lag or go stale.
+    Elapsed times are a same-day convenience, not the official result — reconcile
+    against registrations before entering anything into the Results sheet.
   </footer>
 </div>
 
@@ -141,7 +151,26 @@
     }
   }
 
-  function refresh(){
+  function renderFinishers(finishers){
+    var listEl = document.getElementById('finisher-list');
+    var countEl = document.getElementById('finisher-count');
+    countEl.textContent = finishers.length + ' finished';
+    if(!finishers.length){
+      listEl.innerHTML = '<div class="empty">No one has checked in at the finish yet.</div>';
+      return;
+    }
+    listEl.innerHTML = finishers.map(function(f, i){
+      return (
+        '<div class="finisher">' +
+          '<span class="pos">' + (i + 1) + '.</span>' +
+          '<span class="name">' + escapeHtml(f.name || 'Unnamed rider') + '</span>' +
+          '<span class="elapsed">' + escapeHtml(f.elapsed || '—') + '</span>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function refreshLive(){
     var statusEl = document.getElementById('status-line');
     fetch(API_BASE + '/live?event_key=' + encodeURIComponent(eventKey))
       .then(function(r){ return r.json(); })
@@ -156,6 +185,20 @@
       .catch(function(){
         statusEl.textContent = 'offline — retrying…';
       });
+  }
+
+  function refreshFinishers(){
+    fetch(API_BASE + '/finishers?event_key=' + encodeURIComponent(eventKey))
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if(data && data.ok) renderFinishers(data.finishers || []);
+      })
+      .catch(function(){ /* keep showing whatever we last had */ });
+  }
+
+  function refresh(){
+    refreshLive();
+    refreshFinishers();
   }
 
   refresh();
