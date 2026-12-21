@@ -65,6 +65,14 @@
       changed++;
     }
   });
+  // The recce's official start was 0500 SGT on Sat 19 Dec 2026 -- set it
+  // explicitly so "Total time" measures from the real start, not from
+  // whichever checkpoint happened to get checked in first.
+  var RECCE_START = "2026-12-19T05:00:00+08:00";
+  if(cfg.startTime !== RECCE_START){
+    cfg.startTime = RECCE_START;
+    changed++;
+  }
   try{
     localStorage.setItem(LS_CONFIG, JSON.stringify(cfg));
   }catch(e){
