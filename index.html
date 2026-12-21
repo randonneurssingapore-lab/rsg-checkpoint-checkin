@@ -109,8 +109,8 @@
   }
   .xmas .x-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:10px;}
   .xmas .x-brand{font-weight:900;font-size:26px;letter-spacing:-.01em;color:var(--xr);line-height:1;text-transform:uppercase;}
-  .xmas .x-sub{font-weight:800;font-size:10.5px;letter-spacing:.22em;color:var(--xr);text-transform:uppercase;margin-top:2px;}
-  .xmas .x-ride-title{font-size:11px;color:var(--xmuted);font-weight:700;letter-spacing:.03em;margin-top:6px;max-width:220px;user-select:none;-webkit-user-select:none;}
+  .xmas .x-brand-logo{height:42px;width:auto;display:block;}
+  .xmas .x-ride-title{font-size:13px;color:#111;font-weight:800;letter-spacing:.03em;margin-top:8px;max-width:220px;user-select:none;-webkit-user-select:none;}
   .x-burger{background:none;border:none;color:var(--xr);font-size:22px;line-height:1;cursor:pointer;padding:6px;flex:none;}
   .x-menu{position:absolute;right:16px;top:58px;background:#fff;border:1.5px solid var(--xr);border-radius:14px;box-shadow:0 12px 28px rgba(0,0,0,.14);z-index:40;overflow:hidden;min-width:200px;}
   .x-menu button{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--xline);color:var(--xtext);font-size:13px;font-weight:700;padding:13px 16px;cursor:pointer;}
@@ -1927,8 +1927,7 @@
       '<div class="xmas">'+
         '<div class="x-head">'+
           '<div>'+
-            '<div class="x-brand">RSG</div>'+
-            '<div class="x-sub">Christmas</div>'+
+            '<img class="x-brand-logo" src="'+RSG_LOGO_DATA_URI+'" alt="RSG">'+
             '<div class="x-ride-title" id="ride-title-trigger">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</div>'+
           '</div>'+
           '<button class="x-burger" id="btn-burger" aria-label="Menu">☰</button>'+
