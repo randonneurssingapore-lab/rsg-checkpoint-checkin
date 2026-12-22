@@ -1954,8 +1954,7 @@
       '<div class="x-menu">'+
         '<button id="m-track">'+(state.tracking ? '⏸ Stop tracking' : '▶ Start tracking')+'</button>'+
         '<button id="m-share">📤 Share my check-ins</button>'+
-        '<button id="m-route">'+(state.showRoute ? '🗺️ Hide my route' : '🗺️ View my route')+'</button>'+
-        '<button id="m-gpx">⬇️ Download route (GPX)</button>'+
+        '<button id="m-gpx">🗺️ View / download my route</button>'+
         '<button id="m-reset" style="color:var(--xr);">Reset check-ins</button>'+
       '</div>'
     ) : '';
@@ -1977,7 +1976,6 @@
         errHtml+
         '<div class="x-list" id="cp-items">'+itemsHtml+'</div>'+
         '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
-        (state.showRoute ? ('<div class="card" style="margin-top:10px;">'+buildRouteSvg()+'<div class="hint" style="margin-top:6px;">'+(state.trail?state.trail.length:0)+' GPS points recorded this ride. Download the GPX to see it on a real map.</div></div>') : '')+
         '<footer>Works offline once loaded · '+(syncEnabled() ? 'check-ins sync to RSG\u2019s official system when you have signal' : 'nothing leaves this phone except what you choose to share')+'.</footer>'+
       '</div>'
     );
@@ -1998,8 +1996,6 @@
     if(mTrack) mTrack.onclick = function(){ state.showMenu = false; state.tracking ? stopTracking() : startTracking(); render(); };
     var mShare = document.getElementById('m-share');
     if(mShare) mShare.onclick = function(){ state.showMenu = false; render(); shareResults(); };
-    var mRoute = document.getElementById('m-route');
-    if(mRoute) mRoute.onclick = function(){ state.showMenu = false; state.showRoute = !state.showRoute; render(); };
     var mGpx = document.getElementById('m-gpx');
     if(mGpx) mGpx.onclick = function(){ state.showMenu = false; render(); downloadGpx(); };
     var mReset = document.getElementById('m-reset');
