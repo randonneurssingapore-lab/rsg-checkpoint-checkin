@@ -369,7 +369,7 @@
   // GPS tracker. It opts a rider in only once they've identified themselves
   // (entered their registration email), and only sends a position, never
   // anything else from the phone.
-  var PING_MIN_INTERVAL_MS = 60000; // don't hammer the server every GPS tick
+  var PING_MIN_INTERVAL_MS = 20000; // don't hammer the server every GPS tick
   var lastPingAt = 0;
   function maybeSendLivePing(coords){
     if(!syncEnabled()) return;
