@@ -654,6 +654,37 @@
     var m = s.match(/[?&]r=([a-zA-Z0-9_-]+)/);
     return m ? m[1] : null;
   }
+  // Pre-distributed personal link support: a rider's own check-in link can
+  // carry &tok=...&name=... (generated once, server-side, in bulk -- see
+  // WPCode snippet "RSG Checkpoint Personal Links v1"). This lets a rider
+  // arrive already identified, with no live email round-trip needed on ride
+  // morning, and -- more importantly -- means nobody has to type (or could
+  // impersonate by guessing) a registered email at all. The live
+  // /checkpoint-identify flow in the UI still exists as a fallback for a
+  // rider who loses or never got their link.
+  function readIdentityFromQuery(){
+    var s = location.search || "";
+    var tokM = s.match(/[?&]tok=([^&]+)/);
+    if(!tokM) return null;
+    var nameM = s.match(/[?&]name=([^&]+)/);
+    return {
+      tok: decodeURIComponent(tokM[1]),
+      name: nameM ? decodeURIComponent(nameM[1].replace(/\+/g,' ')) : ''
+    };
+  }
+  function maybeConsumeIdentityFromQuery(){
+    if(!syncEnabled()) return;
+    var id = readIdentityFromQuery();
+    if(!id || !id.tok) return;
+    // Trusts this token the same way a token returned from
+    // /checkpoint-identify is trusted -- same signing scheme, just minted
+    // in bulk ahead of time for this exact purpose. Overwrites any prior
+    // identity for this event, so a rider who mis-typed an email earlier
+    // just works correctly once they open their real link.
+    setSyncIdentity(id.tok, id.name, '');
+    state.syncStatus = 'identified';
+    trySyncPending();
+  }
   function loadConfigFromShortCode(code){
     var proxyUrl = savedProxyUrl();
     var url = proxyUrl.replace(/\/+$/,'') + (proxyUrl.indexOf('?') === -1 ? '?' : '&') + 'action=short_load&code=' + encodeURIComponent(code);
@@ -674,6 +705,7 @@
       saveConfigToStorage(fromHash);
       loadProgress();
       state.view = 'ride';
+      maybeConsumeIdentityFromQuery();
     } else {
       var fromStorage = readConfigFromStorage();
       if(fromStorage && fromStorage.checkpoints && fromStorage.checkpoints.length){
@@ -681,9 +713,13 @@
         state.config = fromStorage;
         loadProgress();
         state.view = 'ride';
+        maybeConsumeIdentityFromQuery();
       } else {
         state.view = 'setup';
       }
+    }
+    if(/[?&]tok=/.test(location.search || "")){
+      try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
     }
   }
   function init(){
@@ -695,6 +731,7 @@
         saveConfigToStorage(cfg);
         loadProgress();
         state.view = 'ride';
+        maybeConsumeIdentityFromQuery();
         try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
         render();
       }).catch(function(){
@@ -705,9 +742,13 @@
           loadProgress();
           state.view = 'ride';
           toast("No connection — loaded your last saved setup instead.");
+          maybeConsumeIdentityFromQuery();
         } else {
           state.view = 'setup';
           toast("Couldn't reach the server to load this link. Connect once, then try again.");
+        }
+        if(/[?&]tok=/.test(location.search || "")){
+          try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
         }
         render();
       });
