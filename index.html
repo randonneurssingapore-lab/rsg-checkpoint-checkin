@@ -321,6 +321,16 @@
   // trySyncPending() -- pushes every local check-in that hasn't synced yet to
   // the official system. Safe to call often: it's a no-op without a token,
   // and each checkpoint is only re-sent until it comes back ok.
+  // trySyncPending() gets called on roughly every GPS tick while tracking
+  // (onPosition, markCheckedIn, loadProgress, re-identify...), so a
+  // checkpoint that's still unsynced after a failed attempt would otherwise
+  // get re-fetched every few seconds for as long as the signal stays bad --
+  // harmless for one rider, but adds up to a lot of needless retries across
+  // the whole field on patchy reception near a checkpoint cluster. This just
+  // throttles retries per checkpoint to once every 30s; a successful sync
+  // already stops retrying entirely via the entry.synced check below.
+  var SYNC_RETRY_MIN_MS = 30000;
+  var lastSyncAttemptAt = {};
   function trySyncPending(){
     if(!syncEnabled()) return;
     var token = getSyncToken();
@@ -329,6 +339,9 @@
     cps.forEach(function(cp){
       var entry = state.progress[cp.id];
       if(!entry || entry.synced || !cp.syncKey) return;
+      var now = Date.now();
+      if(now - (lastSyncAttemptAt[cp.id] || 0) < SYNC_RETRY_MIN_MS) return;
+      lastSyncAttemptAt[cp.id] = now;
       fetch(RSG_SYNC_API_BASE + '/checkpoint-tap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -511,7 +524,11 @@
     wasComplete: false,
     revealCp: null,
     revealWasFinish: false,
-    showMenu: false
+    showMenu: false,
+    autoTrackTried: false,
+    geoPermission: null,
+    selfTestRunning: false,
+    selfTestResult: null
   };
 
   // ---------- PWA install + offline update wiring ----------
@@ -723,6 +740,7 @@
     }
   }
   function init(){
+    checkLocationPermissionHint();
     var rCode = readRCodeFromQuery();
     if(rCode){
       loadConfigFromShortCode(rCode).then(function(cfg){
@@ -759,6 +777,24 @@
   }
 
   // ---------- geolocation ----------
+  // iOS Safari (and some Android browsers) can throttle or silently drop a
+  // watchPosition subscription once the tab is backgrounded for a while --
+  // the app looks like it's still "tracking" (state.tracking stays true)
+  // but position updates quietly stop arriving. Re-arming the watch is
+  // cheap and harmless even when the old one was actually still fine, so
+  // visibilitychange/pageshow below just always restart it rather than
+  // trying to detect staleness first.
+  function restartTrackingWatch(){
+    if(!navigator.geolocation) return;
+    if(state.watchId != null){
+      try{ navigator.geolocation.clearWatch(state.watchId); }catch(e){}
+    }
+    state.watchId = navigator.geolocation.watchPosition(onPosition, onPosError, {
+      enableHighAccuracy: true,
+      maximumAge: 4000,
+      timeout: 20000
+    });
+  }
   function startTracking(){
     if(!navigator.geolocation){
       toast("This browser doesn't support location.");
@@ -766,11 +802,7 @@
     }
     state.tracking = true;
     render();
-    state.watchId = navigator.geolocation.watchPosition(onPosition, onPosError, {
-      enableHighAccuracy: true,
-      maximumAge: 4000,
-      timeout: 20000
-    });
+    restartTrackingWatch();
   }
   function stopTracking(){
     if(state.watchId != null && navigator.geolocation){
@@ -780,6 +812,12 @@
     state.tracking = false;
     render();
   }
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible' && state.tracking) restartTrackingWatch();
+  });
+  window.addEventListener('pageshow', function(){
+    if(state.tracking) restartTrackingWatch();
+  });
   function onPosition(pos){
     state.lastPos = pos.coords;
     state.lastAccuracy = pos.coords.accuracy;
@@ -799,9 +837,32 @@
     maybeSendLivePing(pos.coords);
     render(true);
   }
+  // err.code: 1 = PERMISSION_DENIED, 2 = POSITION_UNAVAILABLE, 3 = TIMEOUT.
+  // There's no reliable cross-browser way to detect iOS Low Power Mode or
+  // "Precise Location" being off directly, but both show up as exactly
+  // this kind of repeated unavailable/timeout error, so the hint is
+  // phrased as a thing to check rather than a certainty.
   function onPosError(err){
-    state.lastErr = err && err.message ? err.message : 'Location error';
+    var base = err && err.message ? err.message : 'Location error';
+    var hint = '';
+    if(err && err.code === 1){
+      hint = ' — turn on Location access for this app in your phone\u2019s Settings.';
+    } else if(err && (err.code === 2 || err.code === 3)){
+      hint = ' — check Location Services are on and Low Power Mode is off, then move to open sky.';
+    }
+    state.lastErr = base + hint;
     render(true);
+  }
+  function checkLocationPermissionHint(){
+    if(!(navigator.permissions && navigator.permissions.query)) return;
+    navigator.permissions.query({ name: 'geolocation' }).then(function(status){
+      state.geoPermission = status.state;
+      render(true);
+      status.onchange = function(){
+        state.geoPermission = status.state;
+        render(true);
+      };
+    }).catch(function(){ /* Permissions API not supported for this query on this browser */ });
   }
   function markCheckedIn(cp, method, extra){
     var cps = state.config.checkpoints;
@@ -992,6 +1053,82 @@
       maximumAge: 15000,
       timeout: 8000
     });
+  }
+
+  // ---------- pre-ride self-test ----------
+  // A rider taps this once, before the ride, to find out on their own phone
+  // -- at home, with time to fix it -- whether GPS and local storage are
+  // actually going to work, instead of discovering a problem for the first
+  // time standing at CP1. Doesn't touch the camera directly (there's no
+  // meaningful "test" for it beyond trying the same photo check-in button
+  // already on the ride screen), just says it works the same as any other
+  // photo on the phone.
+  function runSelfTest(){
+    state.selfTestRunning = true;
+    state.selfTestResult = null;
+    render();
+    var results = [];
+    try{
+      var k = '__rsg_selftest__';
+      localStorage.setItem(k, '1');
+      var ok = localStorage.getItem(k) === '1';
+      localStorage.removeItem(k);
+      results.push(ok ? '✓ Storage: working' : '✗ Storage: failed — check-ins may not save on this phone');
+    }catch(e){
+      results.push('✗ Storage: failed' + (e && e.message ? ' (' + e.message + ')' : '') + ' — try turning off Private/Incognito mode');
+    }
+    if(!navigator.geolocation){
+      results.push('✗ GPS: not supported by this browser');
+      finishSelfTest(results);
+      return;
+    }
+    var done = false;
+    var timer = setTimeout(function(){
+      if(done) return;
+      done = true;
+      results.push('⚠ GPS: no fix within 15s — check Location Services are on for this app and Low Power Mode is off, then try again outdoors');
+      finishSelfTest(results);
+    }, 15500);
+    navigator.geolocation.getCurrentPosition(function(pos){
+      if(done) return;
+      done = true;
+      clearTimeout(timer);
+      var acc = Math.round(pos.coords.accuracy);
+      var quality = acc <= 30 ? 'excellent' : acc <= 80 ? 'good — fine for auto check-in' : acc <= 150 ? 'fair — may need a manual tap at some checkpoints' : 'poor — try outdoors, away from buildings';
+      results.push('✓ GPS: fix found, accuracy \u00b1' + acc + 'm (' + quality + ')');
+      finishSelfTest(results);
+    }, function(err){
+      if(done) return;
+      done = true;
+      clearTimeout(timer);
+      var reason = err && err.code === 1 ? 'permission denied — turn on Location access for this app in Settings'
+        : err && err.code === 2 ? 'position unavailable — check Location Services are on'
+        : 'timed out';
+      results.push('✗ GPS: ' + reason);
+      finishSelfTest(results);
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  }
+  function finishSelfTest(results){
+    results.push('ℹ Camera: not separately tested — if photos work normally on this phone, the 📷 photo check-in fallback will too.');
+    state.selfTestRunning = false;
+    state.selfTestResult = results;
+    render(true);
+  }
+  function renderSelfTestCard(){
+    if(state.selfTestRunning){
+      return '<div class="card" style="text-align:center;"><div class="hint">Testing GPS and storage on this phone\u2026</div></div>';
+    }
+    if(!state.selfTestResult) return '';
+    var lines = state.selfTestResult.map(function(l){
+      return '<div style="font-size:13px;margin:4px 0;">'+escapeHtml(l)+'</div>';
+    }).join('');
+    return (
+      '<div class="card">'+
+        '<div style="font-weight:700;margin-bottom:6px;">Phone self-test</div>'+
+        lines+
+        '<button class="btn btn-sm btn-secondary" id="btn-selftest-dismiss" style="margin-top:8px;">Dismiss</button>'+
+      '</div>'
+    );
   }
 
   // ---------- Christmas tree / sticker game ----------
@@ -1731,6 +1868,26 @@
       wireRideEvents();
     }
     wireStatusBanners();
+    maybeAutoStartTracking();
+  }
+
+  // Starts GPS tracking the first time the ride screen is shown with a
+  // config loaded, instead of requiring the rider to remember to tap the
+  // menu and start it themselves every time they reopen the app (after a
+  // phone restart, iOS killing the background tab, force-closing it,
+  // etc). This was the single biggest cause of auto check-in silently not
+  // firing -- the rider just never restarted tracking. The menu toggle
+  // stays as a manual opt-out for anyone who'd rather save battery and
+  // tap checkpoints by hand. Guarded by a one-time flag since render()
+  // runs on every state change.
+  function maybeAutoStartTracking(){
+    if(state.autoTrackTried) return;
+    if(state.view !== 'ride' || !state.config) return;
+    state.autoTrackTried = true;
+    // Deferred so this never calls startTracking() -> render() re-entrantly
+    // from inside the render() call that's still finishing its own DOM
+    // update and event wiring.
+    if(!state.tracking) setTimeout(startTracking, 0);
   }
 
   function renderSetup(){
@@ -1984,6 +2141,13 @@
     }).join('');
 
     var errHtml = state.lastErr ? ('<div class="hint" style="color:var(--warn);margin-bottom:10px;">⚠ '+escapeHtml(state.lastErr)+' — you can still tap a checkpoint manually when you arrive.</div>') : '';
+    // Persistent (not a transient onPosError toast) -- shown for as long as
+    // the OS-level permission is actually denied, since that silently
+    // breaks every auto check-in until the rider fixes it in Settings.
+    var permHtml = (state.geoPermission === 'denied') ?
+      ('<div class="card" style="border-color:var(--xr);"><div style="font-size:13px;line-height:1.5;">'+
+        '⚠ Location access is turned off for this app — auto check-in won\u2019t work. Turn it on in your phone\u2019s Settings, or check in manually below.'+
+      '</div></div>') : '';
     var totalTimeLine = (allDone && finishEntry && startTs != null) ? ('<div style="font-size:13px;margin-top:4px;">Total time: '+fmtDuration(finishEntry.ts - startTs)+'</div>') : '';
     var completeBanner = allDone ?
       ('<div class="card" style="text-align:center;border-color:var(--xr);background:#fff8f7;font-weight:800;color:var(--xr);">🎄 Tree complete — every checkpoint hung its ornament!'+totalTimeLine+
@@ -1994,6 +2158,7 @@
     var menuHtml = state.showMenu ? (
       '<div class="x-menu">'+
         '<button id="m-track">'+(state.tracking ? '⏸ Stop tracking' : '▶ Start tracking')+'</button>'+
+        '<button id="m-selftest">🧪 Test my phone</button>'+
         '<button id="m-share">📤 Share my check-ins</button>'+
         '<button id="m-gpx">🗺️ View / download my route</button>'+
         '<button id="m-reset" style="color:var(--xr);">Reset check-ins</button>'+
@@ -2013,8 +2178,10 @@
         renderTree()+
         completeBanner+
         renderSyncBanner()+
+        permHtml+
         (state.tracking ? '' : '<div class="hint" style="text-align:center;margin-bottom:10px;">Not tracking — tap ☰ to start, or just tap a checkpoint when you arrive.</div>')+
         errHtml+
+        renderSelfTestCard()+
         '<div class="x-list" id="cp-items">'+itemsHtml+'</div>'+
         '<input type="file" accept="image/*" capture="environment" id="cp-photo-input" style="display:none;">'+
         '<footer>Works offline once loaded · '+(syncEnabled() ? 'check-ins sync to RSG\u2019s official system when you have signal' : 'nothing leaves this phone except what you choose to share')+'.</footer>'+
@@ -2035,12 +2202,16 @@
 
     var mTrack = document.getElementById('m-track');
     if(mTrack) mTrack.onclick = function(){ state.showMenu = false; state.tracking ? stopTracking() : startTracking(); render(); };
+    var mSelfTest = document.getElementById('m-selftest');
+    if(mSelfTest) mSelfTest.onclick = function(){ state.showMenu = false; render(); runSelfTest(); };
     var mShare = document.getElementById('m-share');
     if(mShare) mShare.onclick = function(){ state.showMenu = false; render(); shareResults(); };
     var mGpx = document.getElementById('m-gpx');
     if(mGpx) mGpx.onclick = function(){ state.showMenu = false; render(); downloadGpx(); };
     var mReset = document.getElementById('m-reset');
     if(mReset) mReset.onclick = function(){ state.showMenu = false; resetProgress(); };
+    var selfTestDismiss = document.getElementById('btn-selftest-dismiss');
+    if(selfTestDismiss) selfTestDismiss.onclick = function(){ state.selfTestResult = null; render(); };
 
     var syncSubmit = document.getElementById('sync-email-submit');
     var syncInput = document.getElementById('sync-email-input');
