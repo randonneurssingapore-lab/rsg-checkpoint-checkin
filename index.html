@@ -270,6 +270,24 @@
   var LS_SYNC_TOKEN_PREFIX = "rsg_cp_sync_token_v1_";
   var LS_SYNC_NAME_PREFIX = "rsg_cp_sync_name_v1_";
   var LS_SYNC_EMAIL_PREFIX = "rsg_cp_sync_email_v1_";
+  // One random id per installed app (not per event -- a phone that rides
+  // several RSG events keeps the same id across all of them), used only to
+  // let the server tell "the same phone re-identifying" apart from "a
+  // second phone trying to identify as the same rider". Generated once and
+  // kept in localStorage for as long as the PWA's site data lives on this
+  // phone; a rider who clears site data or reinstalls gets a new one, same
+  // as any other locally-stored state this app already depends on.
+  var LS_DEVICE_ID = "rsg_cp_device_id_v1";
+  function getDeviceId(){
+    try{
+      var id = localStorage.getItem(LS_DEVICE_ID);
+      if(id) return id;
+      id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+        : ('dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+      localStorage.setItem(LS_DEVICE_ID, id);
+      return id;
+    }catch(e){ return ''; }
+  }
 
   function syncEnabled(){
     return !!(state.config && state.config.eventKey);
@@ -349,12 +367,22 @@
     fetch(RSG_SYNC_API_BASE + '/checkpoint-identify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: email, event_key: state.config.eventKey })
+      body: JSON.stringify({ email: email, event_key: state.config.eventKey, device_id: getDeviceId() })
     }).then(function(r){ return r.json(); }).then(function(data){
       if(data && data.ok && data.token){
         setSyncIdentity(data.token, data.rider_name || '', email);
         state.syncStatus = 'identified';
         trySyncPending();
+      } else if(data && data.error === 'already_registered'){
+        // This email identified from a different phone earlier -- the
+        // server deliberately won't hand the same rider's token to a
+        // second device (see the one-device-per-rider lock). Distinct
+        // message from "not in the registration list" since the email
+        // itself is fine; it's the device that's the problem.
+        settled = true; if(timeoutId) clearTimeout(timeoutId);
+        state.syncStatus = 'idle';
+        state.lastTypedEmail = email;
+        state.gateError = "This email is already registered on another phone. If this is actually your phone, ask RSG to reset it for you.";
       } else if(opts.fromGate && !settled){
         settled = true; if(timeoutId) clearTimeout(timeoutId);
         state.syncStatus = 'idle';
