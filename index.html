@@ -626,7 +626,6 @@
     isStandalone: (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true,
     isIOS: /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream,
     installDismissed: false,
-    swUpdateAvailable: false,
     swReg: null,
     justEarnedId: null,
     showConfetti: false,
@@ -667,38 +666,42 @@
     state.installDismissed = true;
     render();
   }
-  function applyUpdate(){
-    if(state.swReg && state.swReg.waiting){
-      state.swReg.waiting.postMessage('skipWaiting');
-    }
-    location.reload();
-  }
+  // Updates are automatic, not something a rider has to notice and tap.
+  // sw.js already self.skipWaiting()s on install and self.clients.claim()s
+  // on activate, so a new deploy takes control of every open tab without
+  // waiting for it to close -- the one missing piece was getting THIS page
+  // to reload once that happens, instead of carrying on with the old HTML/
+  // JS it already loaded while a newer service worker quietly takes over
+  // underneath it. hadController guards against reloading on a rider's
+  // very first-ever visit (clients.claim() also fires controllerchange
+  // then, but there's nothing stale to refresh away from). reg.update()
+  // is called proactively (on load, on reconnect, on returning to the
+  // foreground) rather than waiting on the browser's own, much less
+  // frequent check -- this is what actually catches a fresh deploy
+  // quickly instead of leaving a rider's installed app on a build from
+  // hours or days ago until the browser happens to check on its own.
   function registerServiceWorker(){
     if(!('serviceWorker' in navigator)) return;
+    var hadController = !!navigator.serviceWorker.controller;
+    var refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function(){
+      if(!hadController || refreshing) return;
+      refreshing = true;
+      location.reload();
+    });
     window.addEventListener('load', function(){
       navigator.serviceWorker.register('./sw.js').then(function(reg){
         state.swReg = reg;
-        reg.addEventListener('updatefound', function(){
-          var nw = reg.installing;
-          if(!nw) return;
-          nw.addEventListener('statechange', function(){
-            if(nw.state === 'installed' && navigator.serviceWorker.controller){
-              state.swUpdateAvailable = true;
-              render();
-            }
-          });
+        reg.update().catch(function(){});
+        window.addEventListener('online', function(){ reg.update().catch(function(){}); });
+        document.addEventListener('visibilitychange', function(){
+          if(document.visibilityState === 'visible') reg.update().catch(function(){});
         });
       }).catch(function(){ /* fine offline on very first load before any cache exists */ });
     });
   }
   function renderStatusBanners(){
     var html = '';
-    if(state.swUpdateAvailable){
-      html += '<div class="card" style="border-color:var(--accent2);display:flex;align-items:center;justify-content:space-between;gap:10px;">'+
-        '<span style="font-size:13px;">An updated version is ready.</span>'+
-        '<button class="btn btn-sm btn-primary" id="btn-apply-update">Reload</button>'+
-      '</div>';
-    }
     if(!state.isStandalone && !state.installDismissed){
       if(state.deferredInstallPrompt){
         html += '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">'+
@@ -720,7 +723,6 @@
   function wireStatusBanners(){
     var ib = document.getElementById('btn-install'); if(ib) ib.onclick = promptInstall;
     var db = document.getElementById('btn-dismiss-install'); if(db) db.onclick = dismissInstallBanner;
-    var ub = document.getElementById('btn-apply-update'); if(ub) ub.onclick = applyUpdate;
   }
 
   function loadProgress(){
