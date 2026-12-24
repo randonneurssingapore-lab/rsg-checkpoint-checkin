@@ -308,19 +308,21 @@
     clearSyncIdentity();
     try{ localStorage.removeItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey); }catch(e){}
     state.syncStatus = 'idle';
+    state.gateError = '';
+    state.lastTypedEmail = '';
     render();
   }
-  // Identification is mandatory: every rider must enter their registered
-  // email before reaching the checkpoint list, full stop -- no skip option.
-  // What's NOT required is a live network round-trip at that exact moment:
-  // the email is saved locally the instant it's submitted (saveAttemptedEmail,
-  // below), which is what actually clears the gate -- identifyForSync() then
-  // tries to verify it against the registration list in the background,
-  // same as always, and keeps retrying whenever there's signal. This is what
-  // keeps "must enter an email" compatible with the app's offline-first
-  // design: a rider with zero signal at checkpoint 1 can still type their
-  // email, get straight through to checking in, and have it verified
-  // retroactively the moment a signal shows up.
+  // Identification is mandatory AND verified: every rider must enter their
+  // registered email before reaching the checkpoint list, and that email
+  // must actually match someone on the registration list -- not just look
+  // like an email address. The one accommodation for the app's
+  // offline-first design: if there's no signal to check against right now,
+  // a rider isn't stuck at the gate indefinitely -- they're let in
+  // provisionally (saveAttemptedEmail, below) while verification keeps
+  // retrying in the background (retryIdentifyIfPending). If that later
+  // comes back as a confirmed mismatch, identifyForSync() clears the saved
+  // email, which sends them right back to the mandatory gate -- see
+  // needsIdentifyGate.
   function saveAttemptedEmail(email){
     if(!syncEnabled()) return;
     try{ localStorage.setItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey, email || ''); }catch(e){}
@@ -328,15 +330,35 @@
   function needsIdentifyGate(){
     return syncEnabled() && !getSyncToken() && !getSyncEmail();
   }
-  // identify() -- resolves an email to a signed rider token via the official
-  // WordPress REST relay. Never blocks or fails the rest of the app: a
-  // network error just leaves syncStatus as 'offline' to retry later, and a
-  // rider not found in the registration list is told plainly (their
-  // check-ins still work locally either way).
-  function identifyForSync(email){
+  // identifyForSync() -- resolves an email to a signed rider token via the
+  // official WordPress REST relay.
+  //   opts.fromGate: true only for the live submit at the identify gate.
+  //   There, a confirmed "not registered" answer that arrives before
+  //   GATE_VERIFY_TIMEOUT_MS keeps the rider AT the gate (state.gateError is
+  //   set, nothing is saved) so they can fix a typo before ever seeing the
+  //   checkpoints. If no answer arrives in time (no/slow signal), the rider
+  //   is let in provisionally and this same call keeps running in the
+  //   background -- handled by the final `else` below if/when it lands.
+  //   Without opts.fromGate (periodic background retries for an
+  //   already-provisional rider), any non-match is treated the same way:
+  //   a confirmed mismatch, so the saved email is cleared and the gate
+  //   reappears next render -- this app never lets an unverified email
+  //   carry on checking in quietly once a definitive answer exists.
+  var GATE_VERIFY_TIMEOUT_MS = 4500;
+  function identifyForSync(email, opts){
     if(!syncEnabled()) return;
+    opts = opts || {};
     state.syncStatus = 'identifying';
+    state.gateError = '';
     render(true);
+    var settled = false;
+    var timeoutId = opts.fromGate ? setTimeout(function(){
+      if(settled) return;
+      settled = true;
+      saveAttemptedEmail(email);
+      state.syncStatus = 'offline';
+      render(true);
+    }, GATE_VERIFY_TIMEOUT_MS) : null;
     fetch(RSG_SYNC_API_BASE + '/checkpoint-identify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -346,14 +368,43 @@
         setSyncIdentity(data.token, data.rider_name || '', email);
         state.syncStatus = 'identified';
         trySyncPending();
+      } else if(opts.fromGate && !settled){
+        settled = true; if(timeoutId) clearTimeout(timeoutId);
+        state.syncStatus = 'idle';
+        state.gateError = "That email isn\u2019t in the RSG registration list for this ride \u2014 check it and try again.";
       } else {
+        // A confirmed mismatch that lands after the rider was already let
+        // in provisionally (or a periodic background retry) -- clear the
+        // saved email so needsIdentifyGate() sends them straight back to
+        // the gate on the next render, with the email they typed and a
+        // reason, so they can see what to fix.
         state.syncStatus = 'not_found';
+        state.lastTypedEmail = email;
+        state.gateError = "That email isn\u2019t in the RSG registration list for this ride \u2014 check it and try again.";
+        try{ localStorage.removeItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey); }catch(e){}
       }
       render(true);
     }).catch(function(){
+      if(settled) return;
+      settled = true; if(timeoutId) clearTimeout(timeoutId);
+      if(opts.fromGate) saveAttemptedEmail(email);
       state.syncStatus = 'offline';
       render(true);
     });
+  }
+  // Periodic background re-check for a rider who was let in provisionally
+  // (saved email, no token yet) because there was no signal at the gate.
+  // Throttled and a no-op once identified (or once kicked back to the gate).
+  var SYNC_IDENTIFY_RETRY_MIN_MS = 30000;
+  var lastIdentifyRetryAt = 0;
+  function retryIdentifyIfPending(){
+    if(!syncEnabled() || getSyncToken()) return;
+    var email = getSyncEmail();
+    if(!email || state.syncStatus === 'identifying') return;
+    var now = Date.now();
+    if(now - lastIdentifyRetryAt < SYNC_IDENTIFY_RETRY_MIN_MS) return;
+    lastIdentifyRetryAt = now;
+    identifyForSync(email);
   }
   // trySyncPending() -- pushes every local check-in that hasn't synced yet to
   // the official system. Safe to call often: it's a no-op without a token,
@@ -587,7 +638,9 @@
     geoPermission: null,
     selfTestRunning: false,
     selfTestResult: null,
-    sharedLinkEntry: false // arrived via the single shared event link/QR (?e=boxingday), not a personal tok link
+    sharedLinkEntry: false, // arrived via the single shared event link/QR (?e=boxingday), not a personal tok link
+    gateError: '',       // set at the identify gate on a confirmed registration mismatch
+    lastTypedEmail: ''   // in-memory only, to prefill the gate after a mismatch/kick-back
   };
 
   // ---------- PWA install + offline update wiring ----------
@@ -682,6 +735,7 @@
     if(syncEnabled()){
       state.syncStatus = getSyncToken() ? 'identified' : 'idle';
       trySyncPending();
+      retryIdentifyIfPending();
     }
   }
   function saveProgress(){
@@ -2159,34 +2213,37 @@
         : ('✓ Syncing to RSG' + (name ? (' as ' + escapeHtml(name)) : ''));
       return '<div class="hint" style="text-align:center;margin-bottom:8px;">'+line+'</div>';
     }
-    if(state.syncStatus === 'not_found'){
-      return (
-        '<div class="hint" style="text-align:center;margin-bottom:8px;color:var(--xr);">'+
-          '⚠ That email isn\u2019t in the RSG registration list for this ride — check-ins stay on this phone only.'+
-        '</div>'
-      );
-    }
     if(state.syncStatus === 'identifying'){
       return '<div class="hint" style="text-align:center;margin-bottom:8px;">Checking your email against RSG\u2019s registration list\u2026</div>';
     }
-    // Submitted at the gate but still no signal to verify it yet -- quiet
-    // readout, not a form. trySyncPending()/future opens keep retrying.
+    // Submitted at the gate with no signal to verify it yet -- let in
+    // provisionally, quiet readout, not a form. retryIdentifyIfPending()
+    // keeps checking in the background; a confirmed mismatch clears the
+    // saved email and sends the rider straight back to the identify gate
+    // (see identifyForSync/needsIdentifyGate), so "not_found" is never a
+    // state this banner needs to show here -- by the time it's confirmed,
+    // the rider is already back at the gate, not looking at this view.
     return '<div class="hint" style="text-align:center;margin-bottom:8px;">⏳ Will verify your email with RSG once you have signal.</div>';
   }
 
-  // Shown instead of the checkpoint list until a rider submits an email --
-  // mandatory, no skip option (see needsIdentifyGate), and the ONLY place
-  // the app ever asks for one: wireRideEvents() wires this form's
+  // Shown instead of the checkpoint list until a rider submits an email
+  // that's verified against the registration list -- mandatory, no skip
+  // option (see needsIdentifyGate), and the ONLY place the app ever asks
+  // for one: wireRideEvents() wires this form's
   // #sync-email-input/#sync-email-submit once here. renderSyncBanner()
   // (inside the ride view, below) never repeats the form -- just a quiet
-  // status line from then on. Since submitting clears the gate immediately
-  // (the email is saved locally before the network call even starts), a
-  // rider never actually
-  // sees this screen move to an "identifying"/"not found" state: by the
-  // time either happens they've already moved on to the ride view, where
-  // the ordinary sync banner shows it instead.
+  // status line from then on. With signal, a confirmed "not registered"
+  // answer keeps the rider right here (state.gateError, button
+  // re-enabled) rather than letting them through; only a lack of signal
+  // lets them in provisionally, with verification continuing in the
+  // background -- see identifyForSync's fromGate handling.
   function renderIdentifyGate(){
     var cfg = state.config;
+    var checking = state.syncStatus === 'identifying';
+    var prefill = state.lastTypedEmail || getSyncEmail();
+    var errorHtml = state.gateError
+      ? '<p style="margin:0 0 14px;padding:10px 12px;border-radius:10px;background:#fff0ee;color:var(--xr);font-weight:700;font-size:13px;">'+escapeHtml(state.gateError)+'</p>'
+      : '';
     return (
       '<div class="xmas">'+
         '<div class="x-head">'+
@@ -2199,11 +2256,14 @@
           '<div style="font-size:40px;margin-bottom:6px;">🎄</div>'+
           '<h1 style="font-size:20px;margin:0 0 8px;">Who\u2019s riding?</h1>'+
           '<p class="sub" style="margin:0 0 16px;">Enter the email you registered with for '+escapeHtml(cfg.title||'this ride')+' before continuing. This is how your check-ins get credited to you officially and show up on the live rider map.</p>'+
-          '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" '+
+          errorHtml+
+          '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(prefill)+'" '+(checking?'disabled ':'')+
             'style="width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #ddd;border-radius:10px;margin-bottom:10px;">'+
-          '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:100%;padding:12px;">Continue</button>'+
+          '<button class="x-btn x-btn-primary" id="sync-email-submit" '+(checking?'disabled ':'')+'style="width:100%;padding:12px;'+(checking?'opacity:.7;':'')+'">'+
+            (checking ? 'Checking\u2026' : 'Continue')+
+          '</button>'+
         '</div>'+
-        '<footer>No signal right now? Enter your email anyway \u2014 it\u2019ll be verified the moment you have one.</footer>'+
+        '<footer>'+(checking ? 'Checking your email against RSG\u2019s registration list\u2026' : 'No signal right now? We\u2019ll let you in and verify it the moment you have one.')+'</footer>'+
       '</div>'
     );
   }
@@ -2371,26 +2431,21 @@
     var syncInput = document.getElementById('sync-email-input');
     if(syncSubmit && syncInput){
       syncSubmit.onclick = function(){
+        if(state.syncStatus === 'identifying') return;
         var email = (syncInput.value || '').trim();
         if(!email || email.indexOf('@') === -1){ toast("Enter the email you registered with."); return; }
-        // Save first, verify second: this is what actually clears the
-        // identify gate (see needsIdentifyGate), so a rider gets through
-        // on no signal at all -- identifyForSync()'s network check then
-        // runs in the background and upgrades them to a verified token
-        // whenever it succeeds, same as always.
-        saveAttemptedEmail(email);
-        identifyForSync(email);
+        // Verified at the gate itself, not just collected: identifyForSync
+        // checks this against the registration list before the rider ever
+        // sees the checkpoints. A confirmed mismatch keeps them right here
+        // (state.gateError); only a lack of signal lets them through
+        // provisionally -- see identifyForSync's fromGate handling.
+        state.lastTypedEmail = email;
+        identifyForSync(email, { fromGate: true });
       };
       syncInput.onkeydown = function(e){
         if(e.key === 'Enter'){ syncSubmit.click(); }
       };
     }
-    var syncRetry = document.getElementById('sync-retry-link');
-    if(syncRetry) syncRetry.onclick = function(e){
-      e.preventDefault();
-      state.syncStatus = 'idle';
-      render();
-    };
 
     document.querySelectorAll('[data-cp]').forEach(function(el){
       el.onclick = function(){
@@ -2466,8 +2521,8 @@
   // every 30s in the background as a catch-all for a flaky connection that
   // never fires a clean "online" event. Both are no-ops via syncEnabled()
   // when this config has no official eventKey.
-  window.addEventListener('online', function(){ trySyncPending(); });
-  setInterval(function(){ trySyncPending(); }, 30000);
+  window.addEventListener('online', function(){ trySyncPending(); retryIdentifyIfPending(); });
+  setInterval(function(){ trySyncPending(); retryIdentifyIfPending(); }, 30000);
 
   registerServiceWorker();
   init();
