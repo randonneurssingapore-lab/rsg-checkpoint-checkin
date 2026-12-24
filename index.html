@@ -299,25 +299,23 @@
       localStorage.removeItem(LS_SYNC_NAME_PREFIX + state.config.eventKey);
     }catch(e){}
   }
-  // Identification is meant to be effectively mandatory (organizer wants
-  // every rider's check-ins tied to them, not left anonymous/local-only),
-  // but a hard requirement would strand a rider with genuinely no signal
-  // at a checkpoint -- the whole app is designed to keep working offline.
-  // So: gate the ride view behind the identify form by default (see
-  // needsIdentifyGate), but let a rider explicitly declare "no signal,
-  // continue anyway" as an opt-out of last resort, remembered per device
-  // so it doesn't nag again this ride.
-  var LS_IDENTIFY_SKIPPED_PREFIX = "rsg_cp_identify_skipped_v1_";
-  function getIdentifySkipped(){
-    if(!syncEnabled()) return false;
-    try{ return localStorage.getItem(LS_IDENTIFY_SKIPPED_PREFIX + state.config.eventKey) === '1'; }catch(e){ return false; }
-  }
-  function setIdentifySkipped(){
+  // Identification is mandatory: every rider must enter their registered
+  // email before reaching the checkpoint list, full stop -- no skip option.
+  // What's NOT required is a live network round-trip at that exact moment:
+  // the email is saved locally the instant it's submitted (saveAttemptedEmail,
+  // below), which is what actually clears the gate -- identifyForSync() then
+  // tries to verify it against the registration list in the background,
+  // same as always, and keeps retrying whenever there's signal. This is what
+  // keeps "must enter an email" compatible with the app's offline-first
+  // design: a rider with zero signal at checkpoint 1 can still type their
+  // email, get straight through to checking in, and have it verified
+  // retroactively the moment a signal shows up.
+  function saveAttemptedEmail(email){
     if(!syncEnabled()) return;
-    try{ localStorage.setItem(LS_IDENTIFY_SKIPPED_PREFIX + state.config.eventKey, '1'); }catch(e){}
+    try{ localStorage.setItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey, email || ''); }catch(e){}
   }
   function needsIdentifyGate(){
-    return syncEnabled() && !getSyncToken() && !getIdentifySkipped();
+    return syncEnabled() && !getSyncToken() && !getSyncEmail();
   }
   // identify() -- resolves an email to a signed rider token via the official
   // WordPress REST relay. Never blocks or fails the rest of the app: a
@@ -1963,7 +1961,7 @@
       wireSetupEvents();
     } else if(needsIdentifyGate()){
       app.innerHTML = banners + renderIdentifyGate();
-      wireRideEvents(); // same sync-email-* / identify-skip-link ids it already wires
+      wireRideEvents(); // same sync-email-* ids it already wires
     } else {
       app.innerHTML = banners + renderRide();
       wireRideEvents();
@@ -2169,31 +2167,17 @@
     );
   }
 
-  // Shown instead of the checkpoint list until a rider identifies
-  // themselves (or explicitly opts out -- see needsIdentifyGate). Reuses
-  // the same #sync-email-input/#sync-email-submit/#sync-retry-link ids as
-  // renderSyncBanner, so wireRideEvents() already wires this screen's form
-  // with no changes; only the new #identify-skip-link needs its own
-  // handler, added there too.
+  // Shown instead of the checkpoint list until a rider submits an email --
+  // mandatory, no skip option (see needsIdentifyGate). Reuses the same
+  // #sync-email-input/#sync-email-submit ids as renderSyncBanner, so
+  // wireRideEvents() already wires this screen's form with no changes --
+  // and since submitting clears the gate immediately (the email is saved
+  // locally before the network call even starts), a rider never actually
+  // sees this screen move to an "identifying"/"not found" state: by the
+  // time either happens they've already moved on to the ride view, where
+  // the ordinary sync banner shows it instead.
   function renderIdentifyGate(){
     var cfg = state.config;
-    var body;
-    if(state.syncStatus === 'not_found'){
-      body = (
-        '<div class="hint" style="text-align:center;color:var(--xr);margin-bottom:10px;">'+
-          '⚠ That email isn\u2019t in the RSG registration list for this ride.'+
-        '</div>'+
-        '<a href="#" id="sync-retry-link" class="x-btn x-btn-outline" style="display:block;text-align:center;text-decoration:none;">Try another email</a>'
-      );
-    } else if(state.syncStatus === 'identifying'){
-      body = '<div class="hint" style="text-align:center;">Checking your email against RSG\u2019s registration list\u2026</div>';
-    } else {
-      body = (
-        '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" '+
-          'style="width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #ddd;border-radius:10px;margin-bottom:10px;">'+
-        '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:100%;padding:12px;">Continue</button>'
-      );
-    }
     return (
       '<div class="xmas">'+
         '<div class="x-head">'+
@@ -2205,13 +2189,12 @@
         '<div class="card" style="margin-top:8px;padding:18px;text-align:center;">'+
           '<div style="font-size:40px;margin-bottom:6px;">🎄</div>'+
           '<h1 style="font-size:20px;margin:0 0 8px;">Who\u2019s riding?</h1>'+
-          '<p class="sub" style="margin:0 0 16px;">Enter the email you registered with for '+escapeHtml(cfg.title||'this ride')+'. This is how your check-ins get credited to you officially and show up on the live rider map.</p>'+
-          body+
+          '<p class="sub" style="margin:0 0 16px;">Enter the email you registered with for '+escapeHtml(cfg.title||'this ride')+' before continuing. This is how your check-ins get credited to you officially and show up on the live rider map.</p>'+
+          '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" '+
+            'style="width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #ddd;border-radius:10px;margin-bottom:10px;">'+
+          '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:100%;padding:12px;">Continue</button>'+
         '</div>'+
-        '<div style="text-align:center;margin-top:14px;">'+
-          '<a href="#" id="identify-skip-link" class="hint" style="text-decoration:underline;">No signal right now \u2014 continue without syncing</a>'+
-        '</div>'+
-        '<footer>You can always sync later from the \u2630 menu once you have signal.</footer>'+
+        '<footer>No signal right now? Enter your email anyway \u2014 it\u2019ll be verified the moment you have one.</footer>'+
       '</div>'
     );
   }
@@ -2371,7 +2354,13 @@
     if(syncSubmit && syncInput){
       syncSubmit.onclick = function(){
         var email = (syncInput.value || '').trim();
-        if(!email){ toast("Enter the email you registered with."); return; }
+        if(!email || email.indexOf('@') === -1){ toast("Enter the email you registered with."); return; }
+        // Save first, verify second: this is what actually clears the
+        // identify gate (see needsIdentifyGate), so a rider gets through
+        // on no signal at all -- identifyForSync()'s network check then
+        // runs in the background and upgrades them to a verified token
+        // whenever it succeeds, same as always.
+        saveAttemptedEmail(email);
         identifyForSync(email);
       };
       syncInput.onkeydown = function(e){
@@ -2382,12 +2371,6 @@
     if(syncRetry) syncRetry.onclick = function(e){
       e.preventDefault();
       state.syncStatus = 'idle';
-      render();
-    };
-    var identifySkip = document.getElementById('identify-skip-link');
-    if(identifySkip) identifySkip.onclick = function(e){
-      e.preventDefault();
-      setIdentifySkipped();
       render();
     };
 
