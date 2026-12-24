@@ -1019,6 +1019,18 @@
       }
       return;
     }
+    // A rider can switch tracking off (battery, or just not wanting to be
+    // pinged) and still check in via the manual tap or photo fallback --
+    // auto check-in never reaches here with tracking off, since it only
+    // ever fires from the GPS watch tracking itself drives. This is the one
+    // place every accepted check-in method converges, so it's the right
+    // spot to quietly turn tracking back on rather than let a rider go
+    // completely dark on the live map for the rest of the ride while still
+    // racking up checkpoints normally.
+    if(!state.tracking){
+      startTracking();
+      toast("Tracking turned back on");
+    }
     var entry = { ts: Date.now(), method: method };
     if(extra){ for(var k in extra){ if(extra.hasOwnProperty(k)) entry[k] = extra[k]; } }
     var speedFl = speedFlag(cps, cpIdx, entry.ts);
