@@ -248,6 +248,14 @@
     if(kmh > MAX_PLAUSIBLE_SPEED_KMH) return '\u2248' + Math.round(kmh) + ' km/h average from the previous checkpoint';
     return null;
   }
+  // Flags (doesn't block here -- the actual block is in markCheckedIn,
+  // this is a defense-in-depth label for the rare case a check-in reaches
+  // this far despite that, e.g. a tampered localStorage entry) a check-in
+  // timestamped before the ride's official start time.
+  function startFlag(ts){
+    var startTs = getRideStartTs(state.config.checkpoints);
+    return (startTs != null && ts < startTs) ? 'checked in before the official start time' : null;
+  }
 
   // ---------- background sync to the official RSG anti-cheat system ----------
   // Fully optional and additive: a config with no "eventKey" (any ad hoc or
@@ -918,10 +926,33 @@
       toast("Check in at the earlier checkpoints first.");
       return;
     }
+    // Every check-in method (auto/manual/photo) ends up here, so this is
+    // the one place to enforce the ride's official start time. A rider
+    // physically at the first checkpoint at 4:58am still can't check in
+    // until 5:00am -- the button/geofence simply doesn't accept it yet.
+    // Only applies when the config carries an explicit startTime (the
+    // official Boxing Day config does); an ad hoc/organizer-made config
+    // with no startTime behaves exactly as before, ungated.
+    var rideStartTs = getRideStartTs(cps);
+    if(rideStartTs != null && Date.now() < rideStartTs){
+      // Auto check-in (method === 'auto') retries on every GPS tick while
+      // a rider waits in range at the start -- throttle the toast so it
+      // doesn't spam every few seconds; a manual tap or photo attempt
+      // always gets the message since those are deliberate one-off actions.
+      var nowTs = Date.now();
+      if(method !== 'auto' || nowTs - (markCheckedIn._lastBlockToastAt || 0) > 30000){
+        markCheckedIn._lastBlockToastAt = nowTs;
+        var minsLeft = Math.ceil((rideStartTs - nowTs) / 60000);
+        toast("This ride doesn\u2019t start until " + fmtTime(rideStartTs) + " \u2014 check back in " + minsLeft + (minsLeft === 1 ? " minute." : " minutes."));
+      }
+      return;
+    }
     var entry = { ts: Date.now(), method: method };
     if(extra){ for(var k in extra){ if(extra.hasOwnProperty(k)) entry[k] = extra[k]; } }
     var speedFl = speedFlag(cps, cpIdx, entry.ts);
     if(speedFl) entry.flag = entry.flag ? (entry.flag + '; ' + speedFl) : speedFl;
+    var startFl = startFlag(entry.ts);
+    if(startFl) entry.flag = entry.flag ? (entry.flag + '; ' + startFl) : startFl;
     state.progress[cp.id] = entry;
     var saved = saveProgress();
     var photoDropped = false;
