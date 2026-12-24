@@ -299,6 +299,26 @@
       localStorage.removeItem(LS_SYNC_NAME_PREFIX + state.config.eventKey);
     }catch(e){}
   }
+  // Identification is meant to be effectively mandatory (organizer wants
+  // every rider's check-ins tied to them, not left anonymous/local-only),
+  // but a hard requirement would strand a rider with genuinely no signal
+  // at a checkpoint -- the whole app is designed to keep working offline.
+  // So: gate the ride view behind the identify form by default (see
+  // needsIdentifyGate), but let a rider explicitly declare "no signal,
+  // continue anyway" as an opt-out of last resort, remembered per device
+  // so it doesn't nag again this ride.
+  var LS_IDENTIFY_SKIPPED_PREFIX = "rsg_cp_identify_skipped_v1_";
+  function getIdentifySkipped(){
+    if(!syncEnabled()) return false;
+    try{ return localStorage.getItem(LS_IDENTIFY_SKIPPED_PREFIX + state.config.eventKey) === '1'; }catch(e){ return false; }
+  }
+  function setIdentifySkipped(){
+    if(!syncEnabled()) return;
+    try{ localStorage.setItem(LS_IDENTIFY_SKIPPED_PREFIX + state.config.eventKey, '1'); }catch(e){}
+  }
+  function needsIdentifyGate(){
+    return syncEnabled() && !getSyncToken() && !getIdentifySkipped();
+  }
   // identify() -- resolves an email to a signed rider token via the official
   // WordPress REST relay. Never blocks or fails the rest of the app: a
   // network error just leaves syncStatus as 'offline' to retry later, and a
@@ -1941,6 +1961,9 @@
     if(state.view === 'setup'){
       app.innerHTML = banners + renderSetup();
       wireSetupEvents();
+    } else if(needsIdentifyGate()){
+      app.innerHTML = banners + renderIdentifyGate();
+      wireRideEvents(); // same sync-email-* / identify-skip-link ids it already wires
     } else {
       app.innerHTML = banners + renderRide();
       wireRideEvents();
@@ -1961,6 +1984,7 @@
   function maybeAutoStartTracking(){
     if(state.autoTrackTried) return;
     if(state.view !== 'ride' || !state.config) return;
+    if(needsIdentifyGate()) return; // one thing at a time -- ask who's riding before asking for GPS
     state.autoTrackTried = true;
     // Deferred so this never calls startTracking() -> render() re-entrantly
     // from inside the render() call that's still finishing its own DOM
@@ -2145,6 +2169,53 @@
     );
   }
 
+  // Shown instead of the checkpoint list until a rider identifies
+  // themselves (or explicitly opts out -- see needsIdentifyGate). Reuses
+  // the same #sync-email-input/#sync-email-submit/#sync-retry-link ids as
+  // renderSyncBanner, so wireRideEvents() already wires this screen's form
+  // with no changes; only the new #identify-skip-link needs its own
+  // handler, added there too.
+  function renderIdentifyGate(){
+    var cfg = state.config;
+    var body;
+    if(state.syncStatus === 'not_found'){
+      body = (
+        '<div class="hint" style="text-align:center;color:var(--xr);margin-bottom:10px;">'+
+          '⚠ That email isn\u2019t in the RSG registration list for this ride.'+
+        '</div>'+
+        '<a href="#" id="sync-retry-link" class="x-btn x-btn-outline" style="display:block;text-align:center;text-decoration:none;">Try another email</a>'
+      );
+    } else if(state.syncStatus === 'identifying'){
+      body = '<div class="hint" style="text-align:center;">Checking your email against RSG\u2019s registration list\u2026</div>';
+    } else {
+      body = (
+        '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" '+
+          'style="width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #ddd;border-radius:10px;margin-bottom:10px;">'+
+        '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:100%;padding:12px;">Continue</button>'
+      );
+    }
+    return (
+      '<div class="xmas">'+
+        '<div class="x-head">'+
+          '<div class="x-brand-row">'+
+            '<img class="x-brand-logo" src="'+RSG_LOGO_DATA_URI+'" alt="RSG">'+
+            '<div class="x-ride-title">'+escapeHtml(cfg.title||'Checkpoint Check-in')+'</div>'+
+          '</div>'+
+        '</div>'+
+        '<div class="card" style="margin-top:8px;padding:18px;text-align:center;">'+
+          '<div style="font-size:40px;margin-bottom:6px;">🎄</div>'+
+          '<h1 style="font-size:20px;margin:0 0 8px;">Who\u2019s riding?</h1>'+
+          '<p class="sub" style="margin:0 0 16px;">Enter the email you registered with for '+escapeHtml(cfg.title||'this ride')+'. This is how your check-ins get credited to you officially and show up on the live rider map.</p>'+
+          body+
+        '</div>'+
+        '<div style="text-align:center;margin-top:14px;">'+
+          '<a href="#" id="identify-skip-link" class="hint" style="text-decoration:underline;">No signal right now \u2014 continue without syncing</a>'+
+        '</div>'+
+        '<footer>You can always sync later from the \u2630 menu once you have signal.</footer>'+
+      '</div>'
+    );
+  }
+
   function renderRide(){
     var cfg = state.config;
     var cps = cfg.checkpoints;
@@ -2311,6 +2382,12 @@
     if(syncRetry) syncRetry.onclick = function(e){
       e.preventDefault();
       state.syncStatus = 'idle';
+      render();
+    };
+    var identifySkip = document.getElementById('identify-skip-link');
+    if(identifySkip) identifySkip.onclick = function(e){
+      e.preventDefault();
+      setIdentifySkipped();
       render();
     };
 
