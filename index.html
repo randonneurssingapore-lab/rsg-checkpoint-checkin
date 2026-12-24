@@ -468,6 +468,27 @@
   }
 
   // ---------- config load ----------
+  // Fallback only: used when a rider's personal link arrives with ?tok=
+  // but no usable #c= checkpoint data -- e.g. a messaging app, link-safety
+  // rewriter or copy/paste error dropped the URL fragment, which is far
+  // more fragile in transit than the query string. Keeps the actual rider
+  // experience (immediately seeing the tree, not the organizer setup
+  // screen) safe even if that happens. Mirrors the config every current
+  // personal link already carries; update both together if the Boxing Day
+  // checkpoints ever change.
+  var BOXING_DAY_FALLBACK_CONFIG = {
+    title: "RSG Boxing Day BRM200",
+    eventKey: "rsg-2026-12-26-boxing-day-brm200",
+    startTime: "2026-12-26T05:00:00+08:00",
+    checkpoints: [
+      { id:"rsg-2026-12-26-boxing-day-brm200-cp1", name:"Seow Leow Family Cafe", lat:"1.320707028", lng:"103.7475602", radius:80, syncKey:"rsg-2026-12-26-boxing-day-brm200-cp1" },
+      { id:"rsg-2026-12-26-boxing-day-brm200-cp2", name:"Quah Song and Co.", lat:"1.277505691", lng:"103.8401788", radius:80, syncKey:"rsg-2026-12-26-boxing-day-brm200-cp2" },
+      { id:"rsg-2026-12-26-boxing-day-brm200-cp3", name:"Kopi Khoo", lat:"1.311332761", lng:"103.9020969", radius:80, syncKey:"rsg-2026-12-26-boxing-day-brm200-cp3" },
+      { id:"rsg-2026-12-26-boxing-day-brm200-cp4", name:"Serangoon Gardens Hawker Centre", lat:"1.36342", lng:"103.86665", radius:80, syncKey:"rsg-2026-12-26-boxing-day-brm200-cp4" },
+      { id:"rsg-2026-12-26-boxing-day-brm200-cp5", name:"SPC Admiralty", lat:"1.4424466", lng:"103.776252", radius:120, syncKey:"rsg-2026-12-26-boxing-day-brm200-cp5" },
+      { id:"rsg-2026-12-26-boxing-day-brm200-finish", name:"Finish \u2014 1J Cluny Road", lat:"1.316871842", lng:"103.8183781", radius:80, syncKey:"rsg-2026-12-26-boxing-day-brm200-finish" }
+    ]
+  };
   function readConfigFromHash(){
     var h = location.hash || "";
     var m = h.match(/#c=(.+)/);
@@ -701,6 +722,10 @@
     setSyncIdentity(id.tok, id.name, '');
     state.syncStatus = 'identified';
     trySyncPending();
+    // Query params only ever appear on the first open of a rider's personal
+    // link (init() strips ?tok=&name= from the address bar right after this
+    // runs), so this fires exactly once per rider, not on every reopen.
+    if(id.name) toast('Welcome, ' + id.name + '! You\u2019re checked in as yourself.');
   }
   function loadConfigFromShortCode(code){
     var proxyUrl = savedProxyUrl();
@@ -728,6 +753,19 @@
       if(fromStorage && fromStorage.checkpoints && fromStorage.checkpoints.length){
         fromStorage.checkpoints = sortCheckpointsByName(fromStorage.checkpoints);
         state.config = fromStorage;
+        loadProgress();
+        state.view = 'ride';
+        maybeConsumeIdentityFromQuery();
+      } else if(/[?&]tok=/.test(location.search || "") && BOXING_DAY_FALLBACK_CONFIG){
+        // The hash (#c=...) is missing but ?tok= survived -- this is still
+        // clearly a rider's personal check-in link, just with its
+        // checkpoint data dropped somewhere in transit. Load the known
+        // Boxing Day checkpoints rather than stranding the rider on the
+        // organizer's setup screen.
+        var fallback = JSON.parse(JSON.stringify(BOXING_DAY_FALLBACK_CONFIG));
+        fallback.checkpoints = sortCheckpointsByName(fallback.checkpoints);
+        state.config = fallback;
+        saveConfigToStorage(fallback);
         loadProgress();
         state.view = 'ride';
         maybeConsumeIdentityFromQuery();
@@ -1921,6 +1959,7 @@
       '</div>'+
       '<h1>Set up checkpoints</h1>'+
       '<p class="sub">This one-time setup bakes your checkpoints into a link you send to riders. Each rider opens the link and that\'s it — no account, no app install.</p>'+
+      '<div class="hint" style="background:var(--card2,#182230);border:1px solid var(--border,#2a3646);border-radius:10px;padding:10px 12px;margin:-2px 0 16px;">Trying to check in for a ride? This page is for the organizer. Use the personal link sent to you instead — ask your ride organizer if you can\'t find it.</div>'+
       '<div class="card">'+
         '<label>Ride name</label>'+
         '<input type="text" id="ride-title" placeholder="e.g. Saturday Recce" value="'+escapeAttr(title)+'">'+
