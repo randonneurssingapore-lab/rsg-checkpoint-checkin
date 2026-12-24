@@ -299,19 +299,6 @@
       localStorage.removeItem(LS_SYNC_NAME_PREFIX + state.config.eventKey);
     }catch(e){}
   }
-  // Deliberate, rider-initiated correction path for a typo'd email --
-  // tucked into the \u2630 menu, never surfaced automatically (see
-  // needsIdentifyGate / renderSyncBanner: the app itself never re-asks).
-  // Clearing the email too (not just the token) re-triggers the identify
-  // gate on the next render.
-  function resetSyncIdentity(){
-    clearSyncIdentity();
-    try{ localStorage.removeItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey); }catch(e){}
-    state.syncStatus = 'idle';
-    state.gateError = '';
-    state.lastTypedEmail = '';
-    render();
-  }
   // Identification is mandatory AND verified: every rider must enter their
   // registered email before reaching the checkpoint list, and that email
   // must actually match someone on the registration list -- not just look
@@ -1611,57 +1598,6 @@
     });
   }
 
-  // ---------- route export (GPX) ----------
-  // A real, standard route file -- opens in RideWithGPS, Strava, Garmin
-  // Connect, Google Earth, whatever the organizer already uses to look at
-  // a ride on a map. Built entirely client-side from the local trail, so
-  // this still works with zero connectivity.
-  function buildGpxXml(){
-    var cfg = state.config;
-    var trail = state.trail || [];
-    var cps = cfg.checkpoints || [];
-    function isoTime(t){ return new Date(t).toISOString(); }
-    var wpts = cps.map(function(cp){
-      var p = state.progress[cp.id];
-      return '<wpt lat="'+cp.lat+'" lon="'+cp.lng+'"><name>'+escapeHtml(cp.name)+'</name>'+
-        (p ? ('<time>'+isoTime(p.ts)+'</time><desc>Checked in '+escapeHtml(fmtTime(p.ts))+'</desc>') : '')+
-        '</wpt>';
-    }).join('');
-    var trkpts = trail.map(function(pt){
-      return '<trkpt lat="'+pt.lat+'" lon="'+pt.lng+'"><time>'+isoTime(pt.t)+'</time></trkpt>';
-    }).join('');
-    return '<?xml version="1.0" encoding="UTF-8"?>\n'+
-      '<gpx version="1.1" creator="RSG Checkpoint Check-in" xmlns="http://www.topografix.com/GPX/1/1">\n'+
-      '<metadata><name>'+escapeHtml(cfg.title || 'RSG Ride')+'</name></metadata>\n'+
-      wpts+
-      '<trk><name>'+escapeHtml(cfg.title || 'RSG Ride')+'</name><trkseg>'+trkpts+'</trkseg></trk>\n'+
-      '</gpx>';
-  }
-  function downloadGpx(){
-    if(!state.trail || !state.trail.length){
-      toast("No route recorded yet — turn on Tracking while you ride to record one.");
-      return;
-    }
-    var xml = buildGpxXml();
-    var fileName = (state.config.title || 'rsg-ride').replace(/[^a-z0-9]+/gi,'-').toLowerCase() + '-route.gpx';
-    var blob = new Blob([xml], { type: 'application/gpx+xml' });
-    if(navigator.canShare && navigator.share){
-      try{
-        var file = new File([blob], fileName, { type: 'application/gpx+xml' });
-        if(navigator.canShare({ files: [file] })){
-          navigator.share({ files: [file], title: 'My route' }).catch(function(){});
-          return;
-        }
-      }catch(e){}
-    }
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = fileName;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
-    toast("Route saved as " + fileName);
-  }
-
   // Quick offline preview of the path -- no map tiles (those need a live
   // connection), just the recorded points plotted against each other with
   // checkpoints marked, so a rider can see their own route right on the
@@ -2199,10 +2135,10 @@
   // Status line only -- once a rider has gotten past the identify gate
   // (which is the one and only place the app ever asks for an email), this
   // never asks again. No input box, no retry link, nothing interactive:
-  // just a quiet one-line readout of where syncing stands. A rider who
-  // needs to correct a typo'd email can do it deliberately from the \u2630
-  // menu ("Change synced email"), but the app never surfaces that on its
-  // own.
+  // just a quiet one-line readout of where syncing stands. A confirmed
+  // mismatch sends the rider back to the identify gate itself (see
+  // identifyForSync/needsIdentifyGate) rather than offering a manual
+  // correction path here.
   function renderSyncBanner(){
     if(!syncEnabled()) return '';
     var token = getSyncToken();
@@ -2362,14 +2298,11 @@
         '<button class="x-btn x-btn-outline" id="btn-cert-done" style="margin-top:8px;">🏅 Save your finisher sticker</button>'+
       '</div>') : '';
 
-    var resyncItem = syncEnabled() ? '<button id="m-resync">✉️ Change synced email</button>' : '';
     var menuHtml = state.showMenu ? (
       '<div class="x-menu">'+
         '<button id="m-track">'+(state.tracking ? '⏸ Stop tracking' : '▶ Start tracking')+'</button>'+
         '<button id="m-selftest">🧪 Test my phone</button>'+
         '<button id="m-share">📤 Share my check-ins</button>'+
-        '<button id="m-gpx">🗺️ View / download my route</button>'+
-        resyncItem+
         '<button id="m-reset" style="color:var(--xr);">Reset check-ins</button>'+
       '</div>'
     ) : '';
@@ -2415,17 +2348,8 @@
     if(mSelfTest) mSelfTest.onclick = function(){ state.showMenu = false; render(); runSelfTest(); };
     var mShare = document.getElementById('m-share');
     if(mShare) mShare.onclick = function(){ state.showMenu = false; render(); shareResults(); };
-    var mGpx = document.getElementById('m-gpx');
-    if(mGpx) mGpx.onclick = function(){ state.showMenu = false; render(); downloadGpx(); };
     var mReset = document.getElementById('m-reset');
     if(mReset) mReset.onclick = function(){ state.showMenu = false; resetProgress(); };
-    var mResync = document.getElementById('m-resync');
-    if(mResync) mResync.onclick = function(){
-      state.showMenu = false;
-      var ok = true;
-      try{ ok = window.confirm("Re-enter your email? You\u2019ll need to type it again before you can keep checking in."); }catch(e){ ok = true; }
-      if(ok) resetSyncIdentity();
-    };
     var selfTestDismiss = document.getElementById('btn-selftest-dismiss');
     if(selfTestDismiss) selfTestDismiss.onclick = function(){ state.selfTestResult = null; render(); };
 
