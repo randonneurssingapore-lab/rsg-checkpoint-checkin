@@ -299,6 +299,17 @@
       localStorage.removeItem(LS_SYNC_NAME_PREFIX + state.config.eventKey);
     }catch(e){}
   }
+  // Deliberate, rider-initiated correction path for a typo'd email --
+  // tucked into the \u2630 menu, never surfaced automatically (see
+  // needsIdentifyGate / renderSyncBanner: the app itself never re-asks).
+  // Clearing the email too (not just the token) re-triggers the identify
+  // gate on the next render.
+  function resetSyncIdentity(){
+    clearSyncIdentity();
+    try{ localStorage.removeItem(LS_SYNC_EMAIL_PREFIX + state.config.eventKey); }catch(e){}
+    state.syncStatus = 'idle';
+    render();
+  }
   // Identification is mandatory: every rider must enter their registered
   // email before reaching the checkpoint list, full stop -- no skip option.
   // What's NOT required is a live network round-trip at that exact moment:
@@ -2129,6 +2140,13 @@
   // Small, unobtrusive status strip for syncing to the official RSG
   // anti-cheat system -- only appears at all when this config carries an
   // eventKey. Never blocks the tree/sticker game underneath it.
+  // Status line only -- once a rider has gotten past the identify gate
+  // (which is the one and only place the app ever asks for an email), this
+  // never asks again. No input box, no retry link, nothing interactive:
+  // just a quiet one-line readout of where syncing stands. A rider who
+  // needs to correct a typo'd email can do it deliberately from the \u2630
+  // menu ("Change synced email"), but the app never surfaces that on its
+  // own.
   function renderSyncBanner(){
     if(!syncEnabled()) return '';
     var token = getSyncToken();
@@ -2144,35 +2162,26 @@
     if(state.syncStatus === 'not_found'){
       return (
         '<div class="hint" style="text-align:center;margin-bottom:8px;color:var(--xr);">'+
-          '⚠ That email isn\u2019t in the RSG registration list for this ride — check-ins stay on this phone only. '+
-          '<a href="#" id="sync-retry-link" style="color:var(--xr);font-weight:700;">Try another email</a>'+
+          '⚠ That email isn\u2019t in the RSG registration list for this ride — check-ins stay on this phone only.'+
         '</div>'
       );
     }
     if(state.syncStatus === 'identifying'){
       return '<div class="hint" style="text-align:center;margin-bottom:8px;">Checking your email against RSG\u2019s registration list\u2026</div>';
     }
-    // idle / offline -- show the one-line identify form
-    var idlePrompt = state.sharedLinkEntry
-      ? 'Enter the email you registered with so your check-ins count officially and you show up on the rider map — takes a second, do this now before you set off.'
-      : 'Enter the email you registered with to sync your check-ins with RSG\u2019s official system (optional — the app still works fully without this):';
-    return (
-      '<div class="card" style="margin-bottom:10px;padding:10px;">'+
-        '<div class="hint" style="margin-bottom:6px;">'+idlePrompt+'</div>'+
-        '<div style="display:flex;gap:6px;">'+
-          '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" style="flex:1;min-width:0;padding:8px;border:1px solid #ddd;border-radius:8px;">'+
-          '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:auto;padding:0 14px;">Sync</button>'+
-        '</div>'+
-      '</div>'
-    );
+    // Submitted at the gate but still no signal to verify it yet -- quiet
+    // readout, not a form. trySyncPending()/future opens keep retrying.
+    return '<div class="hint" style="text-align:center;margin-bottom:8px;">⏳ Will verify your email with RSG once you have signal.</div>';
   }
 
   // Shown instead of the checkpoint list until a rider submits an email --
-  // mandatory, no skip option (see needsIdentifyGate). Reuses the same
-  // #sync-email-input/#sync-email-submit ids as renderSyncBanner, so
-  // wireRideEvents() already wires this screen's form with no changes --
-  // and since submitting clears the gate immediately (the email is saved
-  // locally before the network call even starts), a rider never actually
+  // mandatory, no skip option (see needsIdentifyGate), and the ONLY place
+  // the app ever asks for one: wireRideEvents() wires this form's
+  // #sync-email-input/#sync-email-submit once here. renderSyncBanner()
+  // (inside the ride view, below) never repeats the form -- just a quiet
+  // status line from then on. Since submitting clears the gate immediately
+  // (the email is saved locally before the network call even starts), a
+  // rider never actually
   // sees this screen move to an "identifying"/"not found" state: by the
   // time either happens they've already moved on to the ride view, where
   // the ordinary sync banner shows it instead.
@@ -2291,12 +2300,14 @@
         '<button class="x-btn x-btn-outline" id="btn-cert-done" style="margin-top:8px;">🏅 Save your finisher sticker</button>'+
       '</div>') : '';
 
+    var resyncItem = syncEnabled() ? '<button id="m-resync">✉️ Change synced email</button>' : '';
     var menuHtml = state.showMenu ? (
       '<div class="x-menu">'+
         '<button id="m-track">'+(state.tracking ? '⏸ Stop tracking' : '▶ Start tracking')+'</button>'+
         '<button id="m-selftest">🧪 Test my phone</button>'+
         '<button id="m-share">📤 Share my check-ins</button>'+
         '<button id="m-gpx">🗺️ View / download my route</button>'+
+        resyncItem+
         '<button id="m-reset" style="color:var(--xr);">Reset check-ins</button>'+
       '</div>'
     ) : '';
@@ -2346,6 +2357,13 @@
     if(mGpx) mGpx.onclick = function(){ state.showMenu = false; render(); downloadGpx(); };
     var mReset = document.getElementById('m-reset');
     if(mReset) mReset.onclick = function(){ state.showMenu = false; resetProgress(); };
+    var mResync = document.getElementById('m-resync');
+    if(mResync) mResync.onclick = function(){
+      state.showMenu = false;
+      var ok = true;
+      try{ ok = window.confirm("Re-enter your email? You\u2019ll need to type it again before you can keep checking in."); }catch(e){ ok = true; }
+      if(ok) resetSyncIdentity();
+    };
     var selfTestDismiss = document.getElementById('btn-selftest-dismiss');
     if(selfTestDismiss) selfTestDismiss.onclick = function(){ state.selfTestResult = null; render(); };
 
