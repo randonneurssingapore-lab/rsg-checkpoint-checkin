@@ -289,6 +289,37 @@
     }catch(e){ return ''; }
   }
 
+  // ---------- organizer setup lock ----------
+  // The "Set up checkpoints" screen is a powerful, fully client-side admin
+  // tool -- it was previously shown by default to ANY visitor who landed on
+  // the bare app URL with nothing else configured (no personal link, no
+  // ?e=boxingday, no saved local config), which is exactly how riders ended
+  // up stuck on it by accident (see the Dec 24 QR code mixup). This is a
+  // deterrent, not real security: it's a static site with no backend, so
+  // the passcode below is sitting in public, readable source -- anyone who
+  // actually opens devtools and searches for it will find it. What it does
+  // do is stop an ordinary rider from ever landing on or stumbling into the
+  // organizer tool, which is the actual risk this addresses. Change
+  // ADMIN_UNLOCK_CODE any time by asking Claude to redeploy with a new one.
+  var ADMIN_UNLOCK_CODE = "rsgboxing2026";
+  var LS_ADMIN_UNLOCKED = "rsg_admin_unlocked_v1";
+  function isAdminUnlocked(){
+    try{ return localStorage.getItem(LS_ADMIN_UNLOCKED) === '1'; }catch(e){ return false; }
+  }
+  // Prompts once; a correct entry is remembered on this device from then on
+  // (so the organizer isn't re-prompted every visit), a wrong or cancelled
+  // entry changes nothing and leaves the tool locked.
+  function tryUnlockAdmin(){
+    if(isAdminUnlocked()) return true;
+    var entered = null;
+    try{ entered = window.prompt("Organizer passcode:"); }catch(e){ entered = null; }
+    if(entered !== null && entered === ADMIN_UNLOCK_CODE){
+      try{ localStorage.setItem(LS_ADMIN_UNLOCKED, '1'); }catch(e){}
+      return true;
+    }
+    return false;
+  }
+
   function syncEnabled(){
     return !!(state.config && state.config.eventKey);
   }
@@ -886,11 +917,17 @@
           state.sharedLinkEntry = true;
         }
         maybeConsumeIdentityFromQuery();
-      } else {
+      } else if(isAdminUnlocked() || (/[?&]admin=/.test(location.search || "") && tryUnlockAdmin())){
+        // Previously-unlocked device (organizer's own phone/browser), or a
+        // fresh ?admin= link/bookmark that just passed the passcode prompt.
+        // Anyone else landing here with nothing configured sees the neutral
+        // "locked" screen below instead of the organizer tool.
         state.view = 'setup';
+      } else {
+        state.view = 'locked';
       }
     }
-    if(/[?&](tok|e)=/.test(location.search || "")){
+    if(/[?&](tok|e|admin)=/.test(location.search || "")){
       try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
     }
   }
@@ -2071,7 +2108,10 @@
   function render(skipReset){
     var app = document.getElementById('app');
     var banners = renderStatusBanners();
-    if(state.view === 'setup'){
+    if(state.view === 'locked'){
+      app.innerHTML = banners + renderLocked();
+      wireLockedEvents();
+    } else if(state.view === 'setup'){
       app.innerHTML = banners + renderSetup();
       wireSetupEvents();
     } else if(needsIdentifyGate()){
@@ -2105,6 +2145,34 @@
     if(!state.tracking) setTimeout(startTracking, 0);
   }
 
+  // Shown instead of the organizer tool to anyone who lands here with
+  // nothing configured and no admin unlock -- this is the screen a rider
+  // who scans a bad/missing-param link, or anyone who just finds the bare
+  // app URL, actually sees now, instead of the full "Set up checkpoints"
+  // tool it used to default to.
+  function renderLocked(){
+    return (
+      '<div class="xmas">'+
+        '<div class="card" style="margin-top:8px;padding:22px;text-align:center;">'+
+          '<div style="font-size:40px;margin-bottom:6px;">🔒</div>'+
+          '<h1 style="font-size:20px;margin:0 0 8px;">No ride set up on this link</h1>'+
+          '<p class="sub" style="margin:0 0 18px;">If you\u2019re a rider, check with your ride organizer for the correct link or QR code \u2014 this one doesn\u2019t have a ride attached to it.</p>'+
+          '<button class="btn btn-ghost btn-sm" id="btn-organizer-unlock" style="width:auto;">I\u2019m the organizer</button>'+
+        '</div>'+
+      '</div>'
+    );
+  }
+  function wireLockedEvents(){
+    var btn = document.getElementById('btn-organizer-unlock');
+    if(btn) btn.onclick = function(){
+      if(tryUnlockAdmin()){
+        state.view = 'setup';
+        render();
+      } else {
+        toast("Incorrect passcode.");
+      }
+    };
+  }
   function renderSetup(){
     var cps = getDraft();
     var title = (state.config && state.config.title) || "";
@@ -2532,9 +2600,13 @@
           ok = window.confirm("Organizer setup. Only continue if you set up this ride.\n\nEditing here only changes the copy on THIS phone and makes a new link — it won't change what other riders already have.");
         }catch(e){ ok = true; }
         if(ok){
-          draftCheckpoints = null;
-          state.view = 'setup';
-          render();
+          if(tryUnlockAdmin()){
+            draftCheckpoints = null;
+            state.view = 'setup';
+            render();
+          } else {
+            toast("Incorrect passcode — setup stays locked.");
+          }
         }
       };
       var startPress = function(){
