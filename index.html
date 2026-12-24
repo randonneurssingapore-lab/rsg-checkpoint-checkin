@@ -549,7 +549,8 @@
     autoTrackTried: false,
     geoPermission: null,
     selfTestRunning: false,
-    selfTestResult: null
+    selfTestResult: null,
+    sharedLinkEntry: false // arrived via the single shared event link/QR (?e=boxingday), not a personal tok link
   };
 
   // ---------- PWA install + offline update wiring ----------
@@ -756,24 +757,32 @@
         loadProgress();
         state.view = 'ride';
         maybeConsumeIdentityFromQuery();
-      } else if(/[?&]tok=/.test(location.search || "") && BOXING_DAY_FALLBACK_CONFIG){
-        // The hash (#c=...) is missing but ?tok= survived -- this is still
-        // clearly a rider's personal check-in link, just with its
-        // checkpoint data dropped somewhere in transit. Load the known
-        // Boxing Day checkpoints rather than stranding the rider on the
-        // organizer's setup screen.
+      } else if((/[?&]tok=/.test(location.search || "") || /[?&]e=boxingday/.test(location.search || "")) && BOXING_DAY_FALLBACK_CONFIG){
+        // Either a personal link's checkpoint data got dropped in transit
+        // (tok survived, hash didn't -- see above), or this is the single
+        // shared event link/QR code (?e=boxingday) handed out at HQ instead
+        // of 19 separate personal links. Either way: load the known Boxing
+        // Day checkpoints rather than stranding the rider on the
+        // organizer's setup screen. A shared link carries no tok/name, so
+        // the rider isn't pre-identified -- renderSyncBanner()'s one-line
+        // "enter your registered email" form (below) is how they identify
+        // themselves afterwards, the same flow a rider with a lost/broken
+        // personal link already falls back to.
         var fallback = JSON.parse(JSON.stringify(BOXING_DAY_FALLBACK_CONFIG));
         fallback.checkpoints = sortCheckpointsByName(fallback.checkpoints);
         state.config = fallback;
         saveConfigToStorage(fallback);
         loadProgress();
         state.view = 'ride';
+        if(/[?&]e=boxingday/.test(location.search || "") && !/[?&]tok=/.test(location.search || "")){
+          state.sharedLinkEntry = true;
+        }
         maybeConsumeIdentityFromQuery();
       } else {
         state.view = 'setup';
       }
     }
-    if(/[?&]tok=/.test(location.search || "")){
+    if(/[?&](tok|e)=/.test(location.search || "")){
       try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
     }
   }
@@ -2091,9 +2100,12 @@
       return '<div class="hint" style="text-align:center;margin-bottom:8px;">Checking your email against RSG\u2019s registration list\u2026</div>';
     }
     // idle / offline -- show the one-line identify form
+    var idlePrompt = state.sharedLinkEntry
+      ? 'Enter the email you registered with so your check-ins count officially and you show up on the rider map — takes a second, do this now before you set off.'
+      : 'Enter the email you registered with to sync your check-ins with RSG\u2019s official system (optional — the app still works fully without this):';
     return (
       '<div class="card" style="margin-bottom:10px;padding:10px;">'+
-        '<div class="hint" style="margin-bottom:6px;">Enter the email you registered with to sync your check-ins with RSG\u2019s official system (optional — the app still works fully without this):</div>'+
+        '<div class="hint" style="margin-bottom:6px;">'+idlePrompt+'</div>'+
         '<div style="display:flex;gap:6px;">'+
           '<input type="email" id="sync-email-input" placeholder="you@example.com" value="'+escapeHtml(getSyncEmail())+'" style="flex:1;min-width:0;padding:8px;border:1px solid #ddd;border-radius:8px;">'+
           '<button class="x-btn x-btn-primary" id="sync-email-submit" style="width:auto;padding:0 14px;">Sync</button>'+
