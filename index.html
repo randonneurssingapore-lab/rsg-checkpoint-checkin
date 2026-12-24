@@ -1141,7 +1141,36 @@
   // just the phone's own camera + local storage -- nothing is uploaded
   // anywhere. Downscaled and compressed client-side so a handful of these
   // don't blow past localStorage's quota.
+  //
+  // The camera photo itself carries NO usable record once it's re-encoded
+  // here (canvas drawImage + toDataURL strips all EXIF -- any GPS tag or
+  // capture time the phone's camera wrote is gone). So instead of relying on
+  // the photo file, we burn a visible timestamp/location/checkpoint stamp
+  // onto the image pixels ourselves before saving it, so the photo is
+  // self-contained proof even if this check-in's own data entry is ever
+  // lost, disputed, or never made it to the official sheet. A location fix
+  // is kicked off the moment the camera opens (in parallel with the rider
+  // framing/taking the shot) so it's very likely already resolved -- or
+  // already given up on, same difference -- by the time the photo comes
+  // back, rather than only starting to look for GPS afterwards.
   var pendingPhotoCp = null;
+  var pendingPhotoGeoPromise = null;
+  function getQuickGeoFix(){
+    return new Promise(function(resolve){
+      if(!navigator.geolocation){ resolve(null); return; }
+      var settled = false;
+      var finish = function(pos){
+        if(settled) return;
+        settled = true;
+        resolve(pos && pos.coords ? pos.coords : null);
+      };
+      navigator.geolocation.getCurrentPosition(finish, function(){ finish(null); }, {
+        enableHighAccuracy: true,
+        maximumAge: 15000,
+        timeout: 8000
+      });
+    });
+  }
   function openPhotoCheckIn(cp){
     var cps = state.config.checkpoints;
     if(!isUnlocked(cps, checkpointIndex(cps, cp.id))){
@@ -1149,6 +1178,7 @@
       return;
     }
     pendingPhotoCp = cp;
+    pendingPhotoGeoPromise = getQuickGeoFix();
     var input = document.getElementById('cp-photo-input');
     if(input){ input.value = ''; input.click(); }
   }
@@ -1156,23 +1186,27 @@
     if(!file || !pendingPhotoCp) return;
     var cp = pendingPhotoCp;
     pendingPhotoCp = null;
+    var geoPromise = pendingPhotoGeoPromise || Promise.resolve(null);
+    pendingPhotoGeoPromise = null;
     toast("Processing photo…");
     var reader = new FileReader();
     reader.onload = function(e){
       var img = new Image();
       img.onload = function(){
-        var maxDim = 900;
-        var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        var w = Math.max(1, Math.round(img.width * scale));
-        var h = Math.max(1, Math.round(img.height * scale));
-        var canvas = document.createElement('canvas');
-        canvas.width = w; canvas.height = h;
-        var dataUrl = null;
-        try{
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-        }catch(err){ dataUrl = null; }
-        finishPhotoCheckIn(cp, dataUrl);
+        // The GPS fix kicked off when the camera opened usually has well
+        // over 8s to resolve (or time out) by the time the rider has framed
+        // and taken the shot, so this race almost never actually waits the
+        // full 3s -- it's just a safety cap for a very fast shutter, so a
+        // dead/slow GPS can never hold up the photo fallback's own promise
+        // of working with zero signal.
+        Promise.race([
+          geoPromise,
+          new Promise(function(res){ setTimeout(function(){ res(null); }, 3000); })
+        ]).then(function(coords){
+          finishPhotoWithStamp(img, cp, coords || null);
+        }).catch(function(){
+          finishPhotoWithStamp(img, cp, null);
+        });
       };
       img.onerror = function(){ toast("Couldn't read that photo — try again."); };
       img.src = e.target.result;
@@ -1180,41 +1214,79 @@
     reader.onerror = function(){ toast("Couldn't read that photo — try again."); };
     reader.readAsDataURL(file);
   }
+  function finishPhotoWithStamp(img, cp, coords){
+    var maxDim = 900;
+    var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    var w = Math.max(1, Math.round(img.width * scale));
+    var h = Math.max(1, Math.round(img.height * scale));
+    var canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    var dataUrl = null;
+    try{
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      drawPhotoStamp(ctx, w, h, cp, coords);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+    }catch(err){ dataUrl = null; }
+    finishPhotoCheckIn(cp, dataUrl, coords);
+  }
+  // Burns a readable strip onto the bottom of the photo itself: event +
+  // checkpoint, the device's own clock at the moment of the check-in, the
+  // GPS fix (or an explicit "no fix" note -- the absence is itself useful
+  // evidence), and the rider's name if they've identified themselves. This
+  // is the record that survives even if the app's own saved entry doesn't.
+  function drawPhotoStamp(ctx, w, h, cp, coords){
+    var now = new Date();
+    var dateStr;
+    try{
+      dateStr = now.toLocaleString('en-GB', {
+        day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+        timeZone: 'Asia/Singapore'
+      }) + ' SGT';
+    }catch(e){ dateStr = now.toString(); }
+    var geoStr = coords
+      ? (coords.latitude.toFixed(5) + ', ' + coords.longitude.toFixed(5) + ' (\u00b1' + Math.round(coords.accuracy || 0) + 'm)')
+      : 'No GPS fix at time of photo';
+    var eventName = (state.config && state.config.title) || 'RSG';
+    var lines = [eventName + ' \u2014 ' + (cp.name || 'Checkpoint'), dateStr, geoStr];
+    var riderName = getSyncName();
+    var riderEmail = getSyncEmail();
+    if(riderName || riderEmail) lines.push('Rider: ' + (riderName || riderEmail));
+    var fontSize = Math.max(12, Math.round(w * 0.034));
+    var lineH = Math.round(fontSize * 1.35);
+    var pad = Math.round(fontSize * 0.6);
+    var barH = lines.length * lineH + pad * 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.62)';
+    ctx.fillRect(0, h - barH, w, barH);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = fontSize + 'px -apple-system, Helvetica, Arial, sans-serif';
+    ctx.textBaseline = 'top';
+    lines.forEach(function(line, i){
+      ctx.fillText(line, pad, h - barH + pad + i * lineH);
+    });
+  }
 
   // The photo path exists for a genuine no-GPS/no-signal moment, so it must
   // never BLOCK on location -- but with no check at all, it was also the
   // easiest way to fake any check-in from anywhere (any photo of anything
-  // counts). Grab a quick, best-effort location fix alongside the photo: if
-  // one comes back and it's clearly nowhere near the checkpoint, flag the
-  // entry for review rather than silently accepting it. No fix within the
-  // short timeout (true no-signal case) -> proceed with the benefit of the
-  // doubt, same as the fallback's own "no GPS/signal" framing promises.
+  // counts). The location fix already gathered for the stamp above is
+  // reused here (no second GPS lookup): if it's clearly nowhere near the
+  // checkpoint, flag the entry for review rather than silently accepting
+  // it. No fix at all (true no-signal case) -> proceed with the benefit of
+  // the doubt, same as the fallback's own "no GPS/signal" framing promises.
   var PHOTO_CHECKIN_FLAG_MULTIPLE = 5; // flag once this many checkpoint-radii away
-  function finishPhotoCheckIn(cp, dataUrl){
+  function finishPhotoCheckIn(cp, dataUrl, coords){
     var extra = dataUrl ? { photo: dataUrl } : {};
-    if(!navigator.geolocation){
-      markCheckedIn(cp, 'photo', extra);
-      return;
-    }
-    var settled = false;
-    var proceed = function(pos){
-      if(settled) return;
-      settled = true;
-      if(pos && pos.coords){
-        var dist = haversine(pos.coords.latitude, pos.coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
-        var limit = (parseFloat(cp.radius) || 80) * PHOTO_CHECKIN_FLAG_MULTIPLE;
-        extra.photoDist = Math.round(dist);
-        if(dist > limit){
-          extra.flag = fmtDist(dist) + " from " + cp.name + " at photo check-in";
-        }
+    if(coords){
+      var dist = haversine(coords.latitude, coords.longitude, parseFloat(cp.lat), parseFloat(cp.lng));
+      var limit = (parseFloat(cp.radius) || 80) * PHOTO_CHECKIN_FLAG_MULTIPLE;
+      extra.photoDist = Math.round(dist);
+      if(dist > limit){
+        extra.flag = fmtDist(dist) + " from " + cp.name + " at photo check-in";
       }
-      markCheckedIn(cp, 'photo', extra);
-    };
-    navigator.geolocation.getCurrentPosition(proceed, function(){ proceed(null); }, {
-      enableHighAccuracy: true,
-      maximumAge: 15000,
-      timeout: 8000
-    });
+    }
+    markCheckedIn(cp, 'photo', extra);
   }
 
   // ---------- pre-ride self-test ----------
