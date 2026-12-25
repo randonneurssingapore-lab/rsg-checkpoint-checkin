@@ -2517,7 +2517,14 @@ var __rsgOriginalUrl = location.href;
     // the OS-level permission is actually denied, since that silently
     // breaks every auto check-in until the rider fixes it in Settings.
     var permHtml = (state.geoPermission === 'denied') ?
-      ('<div class="card" style="border-color:var(--xr);"><div style="font-size:13px;line-height:1.5;">'+
+      // Explicit background+color here (not just border-color) because this
+      // renders inside .xmas, which forces color:var(--xtext) (near-black)
+      // on everything in it -- but .card's own background still comes from
+      // the root --card variable, which is dark navy when the rider's phone
+      // is in dark mode. That combination is near-black text on a near-black
+      // card: invisible. The "Tree complete" banner right below already
+      // avoids this by setting its own background/color; this one didn't.
+      ('<div class="card" style="border-color:var(--xr);background:#fff3f2;color:var(--xtext);"><div style="font-size:13px;line-height:1.5;">'+
         '⚠ Location access is turned off for this app — auto check-in won\u2019t work. Turn it on in your phone\u2019s Settings, or check in manually below.'+
       '</div></div>') : '';
     var totalTimeLine = (allDone && finishEntry && startTs != null) ? ('<div style="font-size:13px;margin-top:4px;">Total time: '+fmtDuration(finishEntry.ts - startTs)+'</div>') : '';
