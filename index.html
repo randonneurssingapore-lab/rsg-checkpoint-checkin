@@ -1049,6 +1049,28 @@
     state.watchId = null;
     state.tracking = false;
     render();
+    // Tell the server to drop this rider's dot from the live map right
+    // away, rather than leaving the last-reported position showing (with
+    // an aging "last seen" time) for up to RSG_CKPT_API_LIVE_STALE_SECONDS
+    // (3 hours) on the server -- a rider who deliberately stops tracking
+    // shouldn't still appear to be out there to family watching the
+    // Follow the Ride page. Best-effort: if this fails (offline, etc.)
+    // the existing 3-hour staleness cutoff still cleans it up eventually.
+    sendStopPing();
+  }
+  function sendStopPing(){
+    if(!syncEnabled()) return;
+    var token = getSyncToken();
+    if(!token) return;
+    fetch(RSG_SYNC_API_BASE + '/ping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_key: state.config.eventKey,
+        token: token,
+        stop: true
+      })
+    }).catch(function(){ /* best-effort -- the 3-hour staleness cutoff is the fallback */ });
   }
   document.addEventListener('visibilitychange', function(){
     if(document.visibilityState === 'visible' && state.tracking) restartTrackingWatch();
