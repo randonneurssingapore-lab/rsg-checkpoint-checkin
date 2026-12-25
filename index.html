@@ -152,6 +152,19 @@ var __rsgOriginalUrl = location.href;
   /* ---------- RSG Christmas theme (rider-facing ride screen only) ---------- */
   .xmas{
     --xr:#e2231a; --xr-dark:#b5150f; --xbg:#ffffff; --xtext:#1a1a1a; --xmuted:#8a8a8a; --xline:#f0d9d7;
+    /* This screen is always a light "Christmas card" look by design, on
+       purpose independent of the phone's light/dark setting. But .card,
+       .hint etc. below still read the ORIGINAL --card/--text/--border/
+       --muted variables, which DO follow the phone's dark mode. On a
+       phone in dark mode that makes --card dark navy while .xmas forces
+       near-black text on top of it -- dark text on a dark card, invisible.
+       Re-point the base variables at this screen's own light values so
+       every plain .card/.hint nested anywhere inside .xmas is readable
+       regardless of the phone's theme (found via the same dark-on-dark
+       bug as the "Location access" warning -- this covers the other
+       places, like the "No ride set up" lock screen and the "Who's
+       riding?" email screen, that had the identical bug). */
+    --card:#ffffff; --card2:#fff8f7; --text:#1a1a1a; --muted:#8a8a8a; --border:#f0d9d7;
     background:var(--xbg); color:var(--xtext); margin:-20px -16px -48px; padding:16px 16px 40px;
     font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
     min-height:100vh; position:relative;

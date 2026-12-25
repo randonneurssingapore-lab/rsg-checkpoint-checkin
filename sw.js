@@ -1,7 +1,7 @@
 // RSG Checkpoint Check-in — service worker
 // Bump CACHE_VERSION whenever index.html/manifest/icons change, so riders'
 // phones pick up the update next time they have a signal.
-var CACHE_VERSION = "rsg-checkin-v45";
+var CACHE_VERSION = "rsg-checkin-v47";
 
 var CORE_ASSETS = [
   "./",
