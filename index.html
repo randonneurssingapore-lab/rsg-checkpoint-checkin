@@ -7,6 +7,55 @@
 <meta name="description" content="Offline checkpoint check-in for Randonneurs Singapore rides.">
 <meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="manifest.json">
+<script>
+// iOS 16.4+ "Add to Home Screen" reads start_url from manifest.json and uses
+// THAT as the saved launch URL -- not the page the rider was actually on
+// when they tapped Share. Our manifest.json's start_url is the static
+// "./index.html" (no ?tok= / #c=), so every Home Screen install was silently
+// losing the rider's identity and re-showing "No ride set up on this link",
+// no matter which personal link they opened first (found via a rider's
+// Boxing Day 2026 WhatsApp report -- see commit message).
+//
+// Fix: once the page has loaded, swap the <link rel="manifest"> to a Blob
+// built from the real manifest.json but with start_url/scope pinned to
+// THIS exact page (full current URL, tok/name query or #c= hash included).
+// iOS reads the manifest fresh at the moment "Add to Home Screen" is
+// actually tapped (same as how it picks up the current page title/icon at
+// that moment), so this only needs to be in place before then -- it does
+// not have to race the browser's own initial manifest.json fetch.
+// If anything here fails, the <link> is simply left pointing at the
+// original manifest.json, so this can only help, never break, the page.
+//
+// IMPORTANT: the app's own script later calls history.replaceState() to
+// scrub ?tok=/&name= from the visible address bar once it's been read, so
+// location.href must be captured right here, synchronously, before that
+// happens -- not inside the fetch().then() below, by which point it's
+// already too late and the token is gone (caught by testing this against
+// a real page load before shipping).
+var __rsgOriginalUrl = location.href;
+(function () {
+  try {
+    var link = document.querySelector('link[rel="manifest"]');
+    if (!link) return;
+    var origin = location.origin;
+    var dir = location.pathname.replace(/[^/]*$/, '');
+    function abs(path) {
+      return /^https?:\/\//.test(path) ? path : origin + dir + String(path).replace(/^\.\//, '');
+    }
+    fetch(link.getAttribute('href')).then(function (r) { return r.json(); }).then(function (m) {
+      m.start_url = __rsgOriginalUrl;
+      m.scope = origin + dir;
+      if (Array.isArray(m.icons)) {
+        m.icons = m.icons.map(function (ic) {
+          return Object.assign({}, ic, { src: abs(ic.src) });
+        });
+      }
+      var blob = new Blob([JSON.stringify(m)], { type: 'application/manifest+json' });
+      link.setAttribute('href', URL.createObjectURL(blob));
+    }).catch(function () { /* static manifest.json stays as a safe fallback */ });
+  } catch (e) { /* static manifest.json stays as a safe fallback */ }
+})();
+</script>
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
