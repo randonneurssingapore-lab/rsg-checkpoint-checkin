@@ -2,7 +2,7 @@
   "name": "RSG Checkpoint Check-in",
   "short_name": "RSG Check-in",
   "description": "Offline checkpoint check-in for Randonneurs Singapore rides",
-  "start_url": "./index.html",
+  "start_url": "./index.html?e=boxingday",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
