@@ -568,6 +568,59 @@
         // and simply retried on the next trigger.
       }).catch(function(){ /* no signal right now -- retried automatically later */ });
     });
+    trySyncPendingPhotos();
+  }
+
+  // trySyncPendingPhotos() -- pushes any checkpoint fallback photo that
+  // hasn't reached the organiser yet (Peter) so he gets it automatically
+  // instead of it just sitting on the rider's own phone (see the "nothing
+  // is uploaded" note above openPhotoCheckIn -- that was true for the
+  // check-in itself; the photo now gets its own, separate upload path so a
+  // slow/huge image can never hold up or break the actual checkpoint
+  // credit, which still goes through trySyncPending()/checkpoint-tap on
+  // its own schedule). Piggybacks on every existing trySyncPending() call
+  // site (GPS ticks, markCheckedIn, loadProgress, re-identify...) rather
+  // than needing new call sites of its own. Independently throttled per
+  // checkpoint and separately flagged (entry.photoSynced) from the tap's
+  // own entry.synced, since the two can legitimately succeed out of order
+  // (e.g. the tap goes through on a thin connection, the heavier photo
+  // catches up once signal improves).
+  var PHOTO_SYNC_RETRY_MIN_MS = 45000;
+  var lastPhotoSyncAttemptAt = {};
+  function trySyncPendingPhotos(){
+    if(!syncEnabled()) return;
+    var token = getSyncToken();
+    if(!token) return;
+    var cps = state.config.checkpoints;
+    cps.forEach(function(cp){
+      var entry = state.progress[cp.id];
+      if(!entry || !entry.photo || entry.photoSynced || !cp.syncKey) return;
+      var now = Date.now();
+      if(now - (lastPhotoSyncAttemptAt[cp.id] || 0) < PHOTO_SYNC_RETRY_MIN_MS) return;
+      lastPhotoSyncAttemptAt[cp.id] = now;
+      fetch(RSG_SYNC_API_BASE + '/checkpoint-photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_key: state.config.eventKey,
+          checkpoint_key: cp.syncKey,
+          token: token,
+          photo: entry.photo,
+          client_ts: entry.ts || null
+        })
+      }).then(function(r){ return r.json(); }).then(function(data){
+        if(data && data.ok){
+          entry.photoSynced = true;
+          saveProgress();
+        } else if(data && data.error === 'bad_token'){
+          clearSyncIdentity();
+          state.syncStatus = 'idle';
+        }
+        // any other non-ok (bad_photo, too_large, offline, etc.) is left
+        // unsynced and simply retried on the next trigger -- same policy
+        // as the checkpoint-tap sync above.
+      }).catch(function(){ /* no signal right now -- retried automatically later */ });
+    });
   }
 
   // ---------- live position ping ("dotwatcher" map) ----------
