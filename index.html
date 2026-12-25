@@ -308,6 +308,26 @@
   var LS_SYNC_TOKEN_PREFIX = "rsg_cp_sync_token_v1_";
   var LS_SYNC_NAME_PREFIX = "rsg_cp_sync_name_v1_";
   var LS_SYNC_EMAIL_PREFIX = "rsg_cp_sync_email_v1_";
+  // Set when a rider deliberately taps "Stop tracking" in the menu; cleared
+  // again if they deliberately tap "Start tracking". Lets
+  // maybeAutoStartTracking() tell "never started yet" apart from "started,
+  // then the rider chose to stop" -- without this, reopening the app (after
+  // a force-close, phone restart, etc) silently turned tracking back on
+  // even right after a rider had just turned it off, which made "stop
+  // tracking" look broken/ineffective to anyone who closed and reopened
+  // the app right after stopping.
+  var LS_TRACKING_STOPPED_PREFIX = "rsg_cp_tracking_stopped_v1_";
+  function getTrackingStoppedFlag(){
+    if(!state.config) return false;
+    try{ return localStorage.getItem(LS_TRACKING_STOPPED_PREFIX + state.config.eventKey) === '1'; }catch(e){ return false; }
+  }
+  function setTrackingStoppedFlag(stopped){
+    if(!state.config) return;
+    try{
+      if(stopped) localStorage.setItem(LS_TRACKING_STOPPED_PREFIX + state.config.eventKey, '1');
+      else localStorage.removeItem(LS_TRACKING_STOPPED_PREFIX + state.config.eventKey);
+    }catch(e){}
+  }
   // One random id per installed app (not per event -- a phone that rides
   // several RSG events keeps the same id across all of them), used only to
   // let the server tell "the same phone re-identifying" apart from "a
@@ -1039,6 +1059,7 @@
       return;
     }
     state.tracking = true;
+    setTrackingStoppedFlag(false);
     render();
     restartTrackingWatch();
   }
@@ -1048,6 +1069,7 @@
     }
     state.watchId = null;
     state.tracking = false;
+    setTrackingStoppedFlag(true);
     render();
     // Tell the server to drop this rider's dot from the live map right
     // away, rather than leaving the last-reported position showing (with
@@ -2207,6 +2229,11 @@
     if(state.view !== 'ride' || !state.config) return;
     if(needsIdentifyGate()) return; // one thing at a time -- ask who's riding before asking for GPS
     state.autoTrackTried = true;
+    // A rider who deliberately stopped tracking (see LS_TRACKING_STOPPED_PREFIX
+    // above) should stay stopped across a reopen/force-close/restart -- only
+    // someone who has never touched the toggle, or who last chose "Start
+    // tracking" again, gets auto-started here.
+    if(getTrackingStoppedFlag()) return;
     // Deferred so this never calls startTracking() -> render() re-entrantly
     // from inside the render() call that's still finishing its own DOM
     // update and event wiring.
