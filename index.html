@@ -522,7 +522,15 @@
           checkpoint_key: cp.syncKey,
           token: token,
           lat: state.lastPos ? state.lastPos.latitude : null,
-          lng: state.lastPos ? state.lastPos.longitude : null
+          lng: state.lastPos ? state.lastPos.longitude : null,
+          // Added so the organiser can tell auto/manual/photo check-ins
+          // apart when collating results -- purely descriptive, carries no
+          // trust (the authoritative anti-cheat checks all stay server-side
+          // and client-independent). client_ts is this phone's own clock at
+          // the moment of check-in, in case the sync itself is delayed by
+          // poor signal.
+          method: entry.method || null,
+          client_ts: entry.ts || null
         })
       }).then(function(r){ return r.json(); }).then(function(data){
         if(data && data.ok){
